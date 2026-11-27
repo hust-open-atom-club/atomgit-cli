@@ -140,6 +140,10 @@ func newCmdRootWithWriters(f *cmdutil.Factory, stdout, stderr io.Writer) (*cobra
 	cmd.AddCommand(version.NewCmdVersion())
 	cmd.AddCommand(alias.NewCmdAlias(f))
 
+	// Install --jq after every command is registered: the helper walks the
+	// tree and attaches to commands that already expose --json.
+	cmdutil.AddJQSupport(cmd)
+
 	// Cobra creates completion commands lazily; keep its generators unchanged.
 	defaultHelp := cmd.HelpFunc()
 	cmd.SetHelpFunc(func(helpCmd *cobra.Command, args []string) {

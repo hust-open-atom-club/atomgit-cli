@@ -1,0 +1,127 @@
+package cmdutil
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+
+	"github.com/itchyny/gojq"
+	"github.com/spf13/cobra"
+)
+
+// AddJQSupport adds a --jq flag to each command that exposes --json. The flag
+// filters the command's JSON output with an embedded gojq evaluator, so no
+// system jq binary is required. --jq implies --json: users write
+// "ag-cli pr view --jq '.state'" without passing --json.
+//
+// This helper wraps RunE instead of every output site. JSON commands already
+// write through cmd.OutOrStdout(), so one wrapper covers all of them without
+// changing call sites or the --json flag contract.
+func AddJQSupport(root *cobra.Command) {
+	if root == nil {
+		return
+	}
+	for _, child := range root.Commands() {
+		addJQSupport(child)
+	}
+}
+
+func addJQSupport(cmd *cobra.Command) {
+	for _, child := range cmd.Commands() {
+		addJQSupport(child)
+	}
+	// Install once. A second pass would wrap RunE again and buffer output
+	// that the first wrapper already handles.
+	if cmd.Flags().Lookup("json") == nil || cmd.Flags().Lookup("jq") != nil || cmd.RunE == nil {
+		return
+	}
+
+	cmd.Flags().String("jq", "", "Filter JSON output using a jq expression (implies --json)")
+	run := cmd.RunE
+	cmd.RunE = func(c *cobra.Command, args []string) error {
+		flag := c.Flags().Lookup("jq")
+		if flag == nil || !flag.Changed {
+			return run(c, args)
+		}
+		// --web opens a browser and prints no JSON. Reject the combination
+		// before setting --json, because Cobra has already validated the
+		// web/json exclusion group.
+		if web := c.Flags().Lookup("web"); web != nil && web.Changed {
+			return errors.New("cannot use --jq with --web")
+		}
+		if err := c.Flags().Set("json", "true"); err != nil {
+			return fmt.Errorf("enable JSON output for --jq: %w", err)
+		}
+
+		out := c.OutOrStdout()
+		buffer := &bytes.Buffer{}
+		c.SetOut(buffer)
+		runErr := run(c, args)
+		// Restore the writer before returning so error rendering never writes
+		// into the discarded buffer.
+		c.SetOut(out)
+		if runErr != nil {
+			return runErr
+		}
+		return filterJSON(out, buffer.Bytes(), flag.Value.String())
+	}
+}
+
+// filterJSON applies one jq program to each JSON value in data. Multi-document
+// output is valid: jq processes a stream, so each document is a separate input.
+func filterJSON(w io.Writer, data []byte, expression string) error {
+	query, err := gojq.Parse(expression)
+	if err != nil {
+		return fmt.Errorf("invalid jq expression %q: %w", expression, err)
+	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return nil
+	}
+
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	// UseNumber keeps integers exact before gojq decides their type.
+	decoder.UseNumber()
+	for {
+		var input any
+		if err := decoder.Decode(&input); err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return fmt.Errorf("--jq needs JSON output, but the command wrote invalid JSON: %w", err)
+		}
+		iterator := query.Run(input)
+		for {
+			result, ok := iterator.Next()
+			if !ok {
+				break
+			}
+			if jqErr, isErr := result.(error); isErr {
+				return fmt.Errorf("jq: %w", jqErr)
+			}
+			if err := writeJQValue(w, result); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// writeJQValue prints strings without quotes, matching jq and gh. Other
+// values use compact JSON so scripts can parse each line on its own.
+func writeJQValue(w io.Writer, value any) error {
+	if text, ok := value.(string); ok {
+		_, err := io.WriteString(w, text+"\n")
+		return err
+	}
+
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return fmt.Errorf("encode jq result: %w", err)
+	}
+	// Keep parity with WriteJSON: DEL must not reach the sanitizer, which
+	// would emit \x7f and corrupt the JSON escape.
+	encoded = bytes.ReplaceAll(encoded, []byte{0x7f}, []byte(`\u007f`))
+	_, err = w.Write(append(encoded, '\n'))
+	return err
+}
