@@ -32,13 +32,14 @@ jobs:
       # Restore before setup-go: its verification runs Go in the checkout and
       # can download the go.mod toolchain into this cache directory. Restoring
       # afterward would collide with the already extracted read-only files.
+      # v2 excludes caches populated before the patched bootstrap (#142).
       - name: Restore Go modules and downloaded toolchains
         uses: cache
         with:
           path: ~/go/pkg/mod
-          key: go-mod-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          key: go-mod-v2-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
           restore-keys: |
-            go-mod-${{ runner.os }}-
+            go-mod-v2-${{ runner.os }}-
 
       # AtomGit setup-go provides Go 1.26.10; go.mod selects the release toolchain.
       - name: Set up bootstrap Go
@@ -46,13 +47,18 @@ jobs:
         with:
           version: "1.26.10"
 
+      - name: Report bootstrap Go toolchain
+        run: |
+          printf 'Bootstrap Go toolchain: '
+          GOTOOLCHAIN=local go version
+
       - name: Restore Go build cache
         uses: cache
         with:
           path: ~/.cache/go-build
-          key: go-build-${{ runner.os }}-${{ hashFiles('**/*.go', 'go.mod', 'go.sum') }}
+          key: go-build-v2-${{ runner.os }}-${{ hashFiles('**/*.go', 'go.mod', 'go.sum') }}
           restore-keys: |
-            go-build-${{ runner.os }}-
+            go-build-v2-${{ runner.os }}-
 
       - name: Test minimum supported Go toolchain
         run: time make go-min-version test-min-go
@@ -93,9 +99,9 @@ jobs:
         uses: cache
         with:
           path: ~/go/pkg/mod
-          key: go-mod-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          key: go-mod-v2-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
           restore-keys: |
-            go-mod-${{ runner.os }}-
+            go-mod-v2-${{ runner.os }}-
 
       # AtomGit setup-go provides Go 1.26.10; go.mod selects the release toolchain.
       - name: Set up bootstrap Go
@@ -103,13 +109,18 @@ jobs:
         with:
           version: "1.26.10"
 
+      - name: Report bootstrap Go toolchain
+        run: |
+          printf 'Bootstrap Go toolchain: '
+          GOTOOLCHAIN=local go version
+
       - name: Restore Go build cache
         uses: cache
         with:
           path: ~/.cache/go-build
-          key: go-build-${{ runner.os }}-${{ hashFiles('**/*.go', 'go.mod', 'go.sum') }}
+          key: go-build-v2-${{ runner.os }}-${{ hashFiles('**/*.go', 'go.mod', 'go.sum') }}
           restore-keys: |
-            go-build-${{ runner.os }}-
+            go-build-v2-${{ runner.os }}-
 
       - name: Select release Go toolchain
         run: make go-version
@@ -139,9 +150,9 @@ jobs:
         uses: cache
         with:
           path: ~/go/pkg/mod
-          key: go-mod-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          key: go-mod-v2-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
           restore-keys: |
-            go-mod-${{ runner.os }}-
+            go-mod-v2-${{ runner.os }}-
 
       # AtomGit setup-go provides Go 1.26.10; go.mod selects the release toolchain.
       - name: Set up bootstrap Go
@@ -149,13 +160,18 @@ jobs:
         with:
           version: "1.26.10"
 
+      - name: Report bootstrap Go toolchain
+        run: |
+          printf 'Bootstrap Go toolchain: '
+          GOTOOLCHAIN=local go version
+
       - name: Restore Go build cache
         uses: cache
         with:
           path: ~/.cache/go-build
-          key: go-build-${{ runner.os }}-${{ hashFiles('**/*.go', 'go.mod', 'go.sum') }}
+          key: go-build-v2-${{ runner.os }}-${{ hashFiles('**/*.go', 'go.mod', 'go.sum') }}
           restore-keys: |
-            go-build-${{ runner.os }}-
+            go-build-v2-${{ runner.os }}-
 
       - name: Select release Go toolchain
         run: make go-version
@@ -185,9 +201,9 @@ jobs:
         uses: cache
         with:
           path: ~/go/pkg/mod
-          key: go-mod-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          key: go-mod-v2-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
           restore-keys: |
-            go-mod-${{ runner.os }}-
+            go-mod-v2-${{ runner.os }}-
 
       # AtomGit setup-go provides Go 1.26.10; go.mod selects the release toolchain.
       - name: Set up bootstrap Go
@@ -195,13 +211,18 @@ jobs:
         with:
           version: "1.26.10"
 
+      - name: Report bootstrap Go toolchain
+        run: |
+          printf 'Bootstrap Go toolchain: '
+          GOTOOLCHAIN=local go version
+
       - name: Restore Go build cache
         uses: cache
         with:
           path: ~/.cache/go-build
-          key: go-build-${{ runner.os }}-${{ hashFiles('**/*.go', 'go.mod', 'go.sum') }}
+          key: go-build-v2-${{ runner.os }}-${{ hashFiles('**/*.go', 'go.mod', 'go.sum') }}
           restore-keys: |
-            go-build-${{ runner.os }}-
+            go-build-v2-${{ runner.os }}-
 
       - name: Select release Go toolchain
         run: make go-version
@@ -231,9 +252,9 @@ jobs:
         uses: cache
         with:
           path: ~/go/pkg/mod
-          key: go-mod-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          key: go-mod-v2-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
           restore-keys: |
-            go-mod-${{ runner.os }}-
+            go-mod-v2-${{ runner.os }}-
 
       # AtomGit setup-go provides Go 1.26.10; go.mod selects the release toolchain.
       - name: Set up bootstrap Go
@@ -241,13 +262,18 @@ jobs:
         with:
           version: "1.26.10"
 
+      - name: Report bootstrap Go toolchain
+        run: |
+          printf 'Bootstrap Go toolchain: '
+          GOTOOLCHAIN=local go version
+
       - name: Restore Go build cache
         uses: cache
         with:
           path: ~/.cache/go-build
-          key: go-build-${{ runner.os }}-${{ hashFiles('**/*.go', 'go.mod', 'go.sum') }}
+          key: go-build-v2-${{ runner.os }}-${{ hashFiles('**/*.go', 'go.mod', 'go.sum') }}
           restore-keys: |
-            go-build-${{ runner.os }}-
+            go-build-v2-${{ runner.os }}-
 
       - name: Select release Go toolchain
         run: make go-version
