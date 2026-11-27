@@ -2,11 +2,24 @@ package cmdutil
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 )
+
+func filterForTest(t *testing.T, input, expression string) (string, error) {
+	t.Helper()
+	code, err := compileJQ(expression)
+	if err != nil {
+		return "", err
+	}
+	var buf bytes.Buffer
+	err = filterJSON(context.Background(), &buf, []byte(input), code)
+	return buf.String(), err
+}
 
 func TestFilterJSON(t *testing.T) {
 	tests := []struct {
@@ -72,11 +85,11 @@ func TestFilterJSON(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var buf bytes.Buffer
-			if err := filterJSON(&buf, []byte(tt.input), tt.expression); err != nil {
+			got, err := filterForTest(t, tt.input, tt.expression)
+			if err != nil {
 				t.Fatalf("filterJSON() error = %v", err)
 			}
-			if got := buf.String(); got != tt.want {
+			if got != tt.want {
 				t.Fatalf("output = %q, want %q", got, tt.want)
 			}
 		})
@@ -84,29 +97,97 @@ func TestFilterJSON(t *testing.T) {
 }
 
 func TestFilterJSONErrors(t *testing.T) {
-	t.Run("invalid expression", func(t *testing.T) {
-		err := filterJSON(&bytes.Buffer{}, []byte(`{}`), ".state |")
+	t.Run("syntax error", func(t *testing.T) {
+		_, err := filterForTest(t, `{}`, ".state |")
 		if err == nil || !strings.Contains(err.Error(), "invalid jq expression") {
 			t.Fatalf("error = %v, want invalid jq expression", err)
 		}
 	})
+	t.Run("undefined function", func(t *testing.T) {
+		_, err := filterForTest(t, `{}`, "missing_function")
+		if err == nil || !strings.Contains(err.Error(), "invalid jq expression") {
+			t.Fatalf("error = %v, want compile error", err)
+		}
+	})
 	t.Run("invalid JSON", func(t *testing.T) {
-		err := filterJSON(&bytes.Buffer{}, []byte("State: open\n"), ".state")
+		_, err := filterForTest(t, "State: open\n", ".state")
 		if err == nil || !strings.Contains(err.Error(), "needs JSON output") {
 			t.Fatalf("error = %v, want JSON output hint", err)
 		}
 	})
 	t.Run("runtime error", func(t *testing.T) {
-		err := filterJSON(&bytes.Buffer{}, []byte(`{"state":1}`), ".state.name")
+		_, err := filterForTest(t, `{"state":1}`, ".state.name")
 		if err == nil || !strings.Contains(err.Error(), "jq:") {
 			t.Fatalf("error = %v, want jq runtime error", err)
 		}
 	})
 }
 
+// A late evaluation error must not leave the results produced before it.
+func TestFilterJSONDiscardsOutputOnEvaluationError(t *testing.T) {
+	got, err := filterForTest(t, `{}`, `0, error("boom")`)
+	if err == nil {
+		t.Fatal("expected evaluation error")
+	}
+	if got != "" {
+		t.Fatalf("partial output was written: %q", got)
+	}
+}
+
+// A late decode error must not leave results from earlier documents.
+func TestFilterJSONDiscardsOutputOnDecodeError(t *testing.T) {
+	got, err := filterForTest(t, "{\"state\":\"open\"}\n{bad", ".state")
+	if err == nil {
+		t.Fatal("expected decode error")
+	}
+	if got != "" {
+		t.Fatalf("partial output was written: %q", got)
+	}
+}
+
+func TestFilterJSONHonorsCanceledContext(t *testing.T) {
+	code, err := compileJQ(".state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var buf bytes.Buffer
+	err = filterJSON(ctx, &buf, []byte(`{"state":"open"}`), code)
+	if err == nil {
+		t.Fatal("expected cancellation error")
+	}
+	if buf.Len() != 0 {
+		t.Fatalf("output written after cancellation: %q", buf.String())
+	}
+}
+
+func TestFilterJSONHonorsCancellationDuringEvaluation(t *testing.T) {
+	code, err := compileJQ("def loop: loop; loop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+
+	var buf bytes.Buffer
+	start := time.Now()
+	err = filterJSON(ctx, &buf, []byte(`{}`), code)
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("expected evaluation to stop")
+	}
+	if elapsed > 5*time.Second {
+		t.Fatalf("cancellation took %v", elapsed)
+	}
+	if buf.Len() != 0 {
+		t.Fatalf("output written after cancellation: %q", buf.String())
+	}
+}
+
 func TestAddJQSupport(t *testing.T) {
 	newCommand := func(jsonOutput *bool, web *bool, out *bytes.Buffer) (*cobra.Command, *cobra.Command) {
-		root := &cobra.Command{Use: "root", SilenceErrors: true}
+		root := &cobra.Command{Use: "root", SilenceErrors: true, SilenceUsage: true}
 		child := &cobra.Command{
 			Use: "view",
 			RunE: func(cmd *cobra.Command, _ []string) error {
@@ -173,6 +254,39 @@ func TestAddJQSupport(t *testing.T) {
 		err := root.Execute()
 		if err == nil || !strings.Contains(err.Error(), "cannot use --jq with --web") {
 			t.Fatalf("error = %v, want web conflict", err)
+		}
+	})
+
+	// Invalid programs must be rejected before RunE, so JSON write commands
+	// cannot perform remote changes and then fail on a local typo.
+	t.Run("invalid program does not run command", func(t *testing.T) {
+		for _, expression := range []string{".state |", "missing_function"} {
+			var jsonOutput bool
+			var out bytes.Buffer
+			runs := 0
+			root, _ := newCommand(&jsonOutput, nil, &out)
+			child, _, err := root.Find([]string{"view"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			original := child.RunE
+			child.RunE = func(c *cobra.Command, args []string) error {
+				runs++
+				return original(c, args)
+			}
+			AddJQSupport(root)
+
+			root.SetArgs([]string{"view", "--jq", expression})
+			err = root.Execute()
+			if err == nil || !strings.Contains(err.Error(), "invalid jq expression") {
+				t.Fatalf("%q: error = %v, want invalid jq expression", expression, err)
+			}
+			if runs != 0 {
+				t.Fatalf("%q: command ran %d time(s) before validation", expression, runs)
+			}
+			if out.Len() != 0 {
+				t.Fatalf("%q: output = %q, want none", expression, out.String())
+			}
 		}
 	})
 

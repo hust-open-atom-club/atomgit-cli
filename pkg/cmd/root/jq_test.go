@@ -2,10 +2,12 @@ package root
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"atomgit.com/hust-open-atom-club/atomgit-cli/pkg/cmdutil"
 )
@@ -106,5 +108,83 @@ func TestRootJQRejectsHumanReadableOutput(t *testing.T) {
 	err = cmd.Execute()
 	if err == nil || !strings.Contains(err.Error(), "unknown flag: --jq") {
 		t.Fatalf("error = %v, want unknown flag", err)
+	}
+}
+
+// An invalid program must fail before the command runs, otherwise a local typo
+// on a JSON write command could change remote state.
+func TestRootInvalidJQDoesNotSendRequests(t *testing.T) {
+	requests := 0
+	factory := &cmdutil.Factory{
+		Config: rootTestConfig{},
+		HttpClient: func() (*http.Client, error) {
+			return &http.Client{Transport: rootRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+				requests++
+				return &http.Response{
+					StatusCode: http.StatusInternalServerError,
+					Status:     "500 Internal Server Error",
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader(`{}`)),
+					Request:    req,
+				}, nil
+			})}, nil
+		},
+	}
+
+	var stdout, stderr bytes.Buffer
+	cmd, err := newCmdRootWithWriters(factory, &stdout, &stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.SetArgs([]string{"repo", "settings", "edit", "owner/repo", "--disable-fork", "--yes", "--jq", ".state |"})
+	err = cmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "invalid jq expression") {
+		t.Fatalf("error = %v, want invalid jq expression", err)
+	}
+	if requests != 0 {
+		t.Fatalf("invalid --jq sent %d request(s)", requests)
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("stdout = %q, want none", stdout.String())
+	}
+}
+
+// A late evaluation error must discard the results produced before it.
+func TestRootJQLateErrorLeavesNoPartialOutput(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	cmd, err := newCmdRootWithWriters(&cmdutil.Factory{}, &stdout, &stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.SetArgs([]string{"version", "--jq", `0, error("boom")`})
+	if err := cmd.Execute(); err == nil {
+		t.Fatal("expected evaluation error")
+	}
+	if got := stdout.String(); got != "" {
+		t.Fatalf("partial output was written: %q", got)
+	}
+}
+
+// An infinite jq program must stop when the command context is canceled.
+func TestRootJQCancellationStopsEvaluation(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	cmd, err := newCmdRootWithWriters(&cmdutil.Factory{}, &stdout, &stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.SetArgs([]string{"version", "--jq", "def loop: loop; loop"})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	err = cmd.ExecuteContext(ctx)
+	if err == nil {
+		t.Fatal("expected evaluation to stop")
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("cancellation took %v", elapsed)
+	}
+	if got := stdout.String(); got != "" {
+		t.Fatalf("output = %q, want none", got)
 	}
 }

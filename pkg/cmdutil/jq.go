@@ -2,6 +2,7 @@ package cmdutil
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -51,6 +52,12 @@ func addJQSupport(cmd *cobra.Command) {
 		if web := c.Flags().Lookup("web"); web != nil && web.Changed {
 			return errors.New("cannot use --jq with --web")
 		}
+		// Compile before RunE: many JSON commands perform writes, so a typo in
+		// the expression must not change remote state first.
+		code, err := compileJQ(flag.Value.String())
+		if err != nil {
+			return err
+		}
 		if err := c.Flags().Set("json", "true"); err != nil {
 			return fmt.Errorf("enable JSON output for --jq: %w", err)
 		}
@@ -65,21 +72,46 @@ func addJQSupport(cmd *cobra.Command) {
 		if runErr != nil {
 			return runErr
 		}
-		return filterJSON(out, buffer.Bytes(), flag.Value.String())
+		return filterJSON(commandContext(c), out, buffer.Bytes(), code)
 	}
 }
 
-// filterJSON applies one jq program to each JSON value in data. Multi-document
-// output is valid: jq processes a stream, so each document is a separate input.
-func filterJSON(w io.Writer, data []byte, expression string) error {
+// commandContext returns the command context and falls back to the background
+// context when Cobra did not install one.
+func commandContext(c *cobra.Command) context.Context {
+	if ctx := c.Context(); ctx != nil {
+		return ctx
+	}
+	return context.Background()
+}
+
+// compileJQ validates the whole program, not only its syntax: undefined
+// functions and bad arity are compile errors. Callers compile before running a
+// command so invalid input cannot trigger side effects.
+func compileJQ(expression string) (*gojq.Code, error) {
 	query, err := gojq.Parse(expression)
 	if err != nil {
-		return fmt.Errorf("invalid jq expression %q: %w", expression, err)
+		return nil, fmt.Errorf("invalid jq expression %q: %w", expression, err)
 	}
+	code, err := gojq.Compile(query)
+	if err != nil {
+		return nil, fmt.Errorf("invalid jq expression %q: %w", expression, err)
+	}
+	return code, nil
+}
+
+// filterJSON applies one compiled jq program to each JSON value in data.
+// Multi-document output is valid: jq processes a stream, so each document is a
+// separate input.
+//
+// Results are staged and written only after every document and iterator result
+// succeeds. A late error must not leave partial output on stdout.
+func filterJSON(ctx context.Context, w io.Writer, data []byte, code *gojq.Code) error {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return nil
 	}
 
+	var filtered bytes.Buffer
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	// UseNumber keeps integers exact before gojq decides their type.
 	decoder.UseNumber()
@@ -87,11 +119,11 @@ func filterJSON(w io.Writer, data []byte, expression string) error {
 		var input any
 		if err := decoder.Decode(&input); err != nil {
 			if errors.Is(err, io.EOF) {
-				return nil
+				break
 			}
 			return fmt.Errorf("--jq needs JSON output, but the command wrote invalid JSON: %w", err)
 		}
-		iterator := query.Run(input)
+		iterator := code.RunWithContext(ctx, input)
 		for {
 			result, ok := iterator.Next()
 			if !ok {
@@ -100,11 +132,14 @@ func filterJSON(w io.Writer, data []byte, expression string) error {
 			if jqErr, isErr := result.(error); isErr {
 				return fmt.Errorf("jq: %w", jqErr)
 			}
-			if err := writeJQValue(w, result); err != nil {
+			if err := writeJQValue(&filtered, result); err != nil {
 				return err
 			}
 		}
 	}
+
+	_, err := w.Write(filtered.Bytes())
+	return err
 }
 
 // writeJQValue prints strings without quotes, matching jq and gh. Other
