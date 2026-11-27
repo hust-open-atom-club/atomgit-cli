@@ -13,9 +13,10 @@ import (
 )
 
 const (
-	unifiedSearchSortNote = "Sort options are sent to AtomGit. Effective sorting depends on the search type and server support."
-	unifiedSearchTypes    = "repo, user, group, pullrequest, issue"
-	modelSearchFilterNote = "--task, --library, --param-min, and --param-max require --repo-type model."
+	unifiedSearchSortNote        = "Sort options are sent to AtomGit. Effective sorting depends on the search type and server support."
+	unifiedSearchTypes           = "repo, user, group, pullrequest, issue"
+	modelSearchFilterRequirement = "--task, --library, --param-min, and --param-max require --repo-type model"
+	modelSearchFilterNote        = modelSearchFilterRequirement + "."
 )
 
 var unifiedSearchSorts = []string{"created_at", "updated_at", "star", "fork"}
@@ -153,7 +154,7 @@ func runUnifiedSearch(cmd *cobra.Command, f *cmdutil.Factory, kind string, opts 
 		}
 		model := opts.Repository.Model
 		if model != (api.SearchModelFilters{}) && repoType != api.SearchModelRepository {
-			return errors.New(modelSearchFilterNote)
+			return errors.New(modelSearchFilterRequirement)
 		}
 		fetch := func(client *api.Client, opts api.SearchOptions) ([]api.SearchRepository, error) {
 			return client.SearchRepositories(opts, repoType, model)
