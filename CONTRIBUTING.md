@@ -141,6 +141,11 @@
    [AtomGit setup 工具支持列表](https://docs.gitcode.com/docs/help/home/org_project/pipeline/syntax-reference/setup-supported-tools/)
    和 [Go 工具链文档](https://go.dev/doc/toolchain)。
 
+   CI 通过 `GOTOOLCHAIN=local go version` 单独记录 bootstrap 版本。为隔离旧
+   bootstrap 填充的缓存，模块/工具链和构建缓存的主键及恢复前缀均使用新的 `v2`
+   命名空间；不能回退到旧前缀，也不能用 `go mod verify` 代替历史缓存的信任迁移。
+   冷缓存验收和定时扫描的独立验证要求见[发布指南](docs/releasing.md#go-bootstrap-与缓存迁移)。
+
    `make vulncheck` 使用 Go 1.26.11、`CGO_ENABLED=0` 顺序构建 Linux
    amd64/arm64/loong64、macOS amd64/arm64 和 Windows amd64/arm64 七个实际发布
    二进制，再用固定版本的 `govulncheck` 对每个二进制执行可达性扫描。任一目标发现
