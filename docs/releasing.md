@@ -55,7 +55,9 @@ push。PR 运行检出最新 head 提交，合并后的运行检出进入 `main`
 发布并优先修复或回退。
 
 `Fast quality gate` 先使用 Go 1.26.6 运行一次完整的 `go test ./...`，再切换到
-Go 1.26.11 执行格式检查、`go vet`、`go fix -diff ./...`、命令参考检查和本机构建。发布工具链下的完整
+Go 1.26.11 执行 `make lint`（格式、官方 `go fix` 与三个 OS 的全量静态检查）、命令
+参考检查和本机构建。`golangci-lint` 使用仓库固定的版本与校验和，格式检查与 `govet`
+由其统一执行；工具安装方法与检查分工见[贡献指南](../CONTRIBUTING.md#代码质量)。发布工具链下的完整
 package 集合由 `go test -race ./...` 验证，因此门禁不再重复运行普通 `go test`。
 race、交叉编译、平台测试编译和漏洞扫描显式依赖门禁成功，并在门禁之后相互并行；
 npm 测试保持独立。各 Go job 通过显式 `cache` 步骤分别缓存 `~/go/pkg/mod`（模块和
@@ -64,7 +66,8 @@ npm 测试保持独立。各 Go job 通过显式 `cache` 步骤分别缓存 `~/g
 如果先下载再恢复缓存，会向已有的只读工具链目录解压，导致 `File exists` / `Restore failed`。
 门禁结束后 cache action 才保存未命中的内容，后续 job 是否成功复用必须以对应恢复
 步骤的远端日志为准；cache miss 只会增加
-下载和准备时间，不会绕过检查。
+下载和准备时间，不会绕过检查。`golangci-lint` 的分析缓存单独保存，缓存 key 包含
+工具版本、lint 配置、Go 依赖和源码；工具二进制每次按仓库固定的校验和重新安装。
 
 ### Go bootstrap 与缓存迁移
 

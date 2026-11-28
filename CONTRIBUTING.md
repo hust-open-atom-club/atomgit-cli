@@ -46,6 +46,7 @@
 
    - 最低支持 Go 1.26.6，开发和正式发布建议使用 Go 1.26.11
    - 使用 `gofmt` 格式化修改的 Go 文件
+   - 按[代码质量](#代码质量)安装仓库固定版本的 `golangci-lint`
    - 为新增或修复的行为添加测试
    - 保持与现有代码风格一致
    - 更新相关文档
@@ -96,7 +97,8 @@
    应确认当前 PR 提交的 CI 检查通过，合并后继续跟踪 `main` 上的验证结果。
 
    CI 先运行 `Fast quality gate`：Go 1.26.6 执行一次完整的 `go test ./...`，随后
-   Go 1.26.11 执行格式检查、`go vet`、命令参考检查和本机构建。Go 1.26.11 的全包
+   Go 1.26.11 通过 `make lint` 执行格式检查、官方 `go fix` 检查和三个 OS 的全量
+   `golangci-lint`，再执行命令参考检查和本机构建。Go 1.26.11 的全包
    测试语义由后续 `go test -race ./...` 覆盖，不在门禁中重复执行普通测试。只有
    门禁成功后，race、发布目标交叉编译、平台测试编译和漏洞扫描才会并行启动；npm
    测试不依赖 Go 门禁。这样失败提交会释放昂贵的 Go Runner，绿色运行仍保留全部
@@ -303,8 +305,33 @@ fixture 必须注明合成或脱敏采集来源。使用专用测试仓库采集
 
 ### 代码质量
 
-使用 [golangci-lint v2](https://golangci-lint.run/) ，基于工作区中的现有配置检查本次修改，
-并评估报告的诊断是否需要修复。
+`make lint` 是本地与 CI 共用的全量检查入口。它先使用 `golangci-lint fmt --diff`
+检查格式，再运行 Go 1.26.11 的 `go fix -diff ./...`，最后顺序检查 `linux/amd64`、
+`darwin/amd64` 和 `windows/amd64` 的全部包及测试代码。任一步骤失败都会使检查失败，
+格式检查不会改写文件，lint 不使用只检查增量的选项。
+
+工具版本固定在 [`.golangci-lint-version`](.golangci-lint-version)，规则由
+[`.golangci.yaml`](.golangci.yaml) 统一维护。Linux 和 macOS 可将固定版本安装到
+被 Git 忽略的 `dist/tools`，然后指定该可执行文件：
+
+```bash
+sh scripts/install-golangci-lint.sh dist/tools
+export GOLANGCI_LINT="$PWD/dist/tools/golangci-lint"
+make lint
+```
+
+安装脚本下载官方二进制，先按仓库中的 SHA-256 校验和验证归档，再解压并核对版本。
+也可将同一版本加入 `PATH`；`GOLANGCI_LINT` 可指定其他路径，本地和 CI 都会拒绝版本
+不匹配的工具。Windows 请使用[官方发行制品](https://github.com/golangci/golangci-lint/releases)
+安装固定版本，在 Git Bash 中执行 Make 目标。
+
+格式规则继续使用 `gofmt`，不额外开启简化规则，生成文件也参与格式检查；`make fmt`
+使用同一配置改写格式。`govet` 已包含在全量 lint 中，CI 不再单独重复运行 `go vet`；
+排查时可用 `make vet` 仅运行当前平台的 `govet`。
+
+`go fix` 保留为 `make fix-check`，并由 `make lint` 调用。它使用项目固定的 Go
+工具链，其检查集合与 `golangci-lint` 的 `modernize` 不同，不能直接替换。测试、race、
+跨平台编译、命令文档检查与 `govulncheck` 继续使用各自的检查入口。
 
 如果诊断经确认属于误报，或对应行为属于有明确理由的例外，需要进行豁免时，
 使用 `//nolint:<linter> // <reason>` 的格式抑制告警，并说明具体原因。
