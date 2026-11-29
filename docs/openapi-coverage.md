@@ -32,6 +32,7 @@
 <!-- coverage:start -->
 | 命令族 | 协议 | API 家族与已实现范围 | 状态 | 责任 | 验证 | 代码/测试证据 | 关联工作与边界 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| diagnose | local,v5,v8 | 单次命令执行的安全脱敏跟踪 | implemented | project | source,mock | [命令](../pkg/cmd/diagnose/)、[HTTP 诊断测试](../internal/api/diagnostic_test.go) | [#131](https://atomgit.com/hust-open-atom-club/atomgit-cli/issues/131)；沿用目标命令副作用，无遥测或自动上传 |
 | doctor | local,v5,v8 | 配置、凭据和可选只读连通性检查 | implemented | project | source,mock | [命令与测试](../pkg/cmd/doctor/) | [#131](https://atomgit.com/hust-open-atom-club/atomgit-cli/issues/131)；不含逐请求 debug 跟踪、自动修复或写权限验证 |
 | schema | local | 基于 Cobra 命令树的版本化 JSON 命令说明 | implemented | project | source,mock | [命令与测试](../pkg/cmd/schema/)、[元数据](../internal/commandschema/) | [#151](https://atomgit.com/hust-open-atom-club/atomgit-cli/issues/151)；不执行目标命令；未描述的业务规则、响应结构和权限明确标记 |
 | api | v5 | 通用 v5 请求、JSON、分页、无网络和凭据访问的脱敏 dry-run 预览；没有 v8 版本选项 | implemented | project | source,mock | [实现与测试](../pkg/cmd/api/) | [#28](https://atomgit.com/hust-open-atom-club/atomgit-cli/issues/28)、[#150](https://atomgit.com/hust-open-atom-club/atomgit-cli/issues/150)；预览不验证远端权限或业务规则，不能用它代替 v8 专用客户端 |

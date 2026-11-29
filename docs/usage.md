@@ -17,6 +17,7 @@ HTTP 失败响应显示状态码；错误体读取失败只作为附加原因，
 
 ## 目录
 
+- [命令执行诊断 (diagnose)](#命令执行诊断-diagnose)
 - [健康检查 (doctor)](#健康检查-doctor)
 - [机器可读命令说明 (schema)](#机器可读命令说明-schema)
 - [认证](#认证)
@@ -52,6 +53,33 @@ HTTP 失败响应显示状态码；错误体读取失败只作为附加原因，
 ag-cli pr --help
 ag-cli pr create --help
 ```
+
+## 命令执行诊断 (diagnose)
+
+```bash
+ag-cli diagnose -- repo view owner/repo --json
+ag-cli diagnose -- doctor --live
+ag-cli diagnose -- pr list >result.txt 2>diagnose.log
+```
+
+`diagnose -- <command> [args...]` 执行目标命令一次，在 stderr 增加以 `[diagnose] `
+开头的 JSON 诊断事件。必须使用 `--` 分隔，后面的参数均属于目标命令。
+目标命令的 stdout（包括 JSON、原始文件及流式输出）、交互、错误和退出状态保持原有行为；
+写命令仍会产生其原有副作用，不会为了诊断重放或额外验证写操作。不支持嵌套 `diagnose`。
+可包装用户别名；`doctor`、`schema`、`auth status` 等目标的只读凭据初始化特例保持有效。
+
+事件包括版本/平台、仓库上下文选择规则、API v5/v8 请求方法、脱敏端点、HTTP 状态、
+到响应头的耗时、响应读取结果与耗时，以及实际发生的重试、重定向和分页请求。
+请求失败按取消、超时、DNS、代理连接或 TLS 证书等可识别类型报告，不展开原始传输错误。
+响应的 request ID 仅记录 SHA-256 指纹（前 16 个十六进制字符），便于对照事件，
+不记录原始响应头。自定义主机显示为 `<custom-host>`，路径只保留 API 版本和首层已知资源，
+其余段显示为占位符；不记录查询参数、仓库名、引用或文件名。
+
+诊断最多 128 条事件、64 KiB，达到上限后输出 `truncated` 事件并停止记录，目标命令继续执行。
+每条事件最多 1 KiB；过长事件也会触发截断。诊断写入失败不改变目标命令结果。
+沿用目标命令的取消和超时，不给下载等长任务套用额外的 30 秒总限制。
+`--raw-output` 只影响目标原有输出，诊断仍经过共享脱敏和终端清理。
+不新增遥测，也不自动上传报告。报告分享方法见[配置指南](configuration.md#命令执行诊断)。
 
 ## 机器可读命令说明 (schema)
 

@@ -302,6 +302,7 @@ func (c *Client) doRequestWithPolicyContext(
 		resp, err := httpClient.Do(req)
 		if err != nil && canRetry && !networkRetried && attempt < maxAttempts && requestCtx.Err() == nil {
 			networkRetried = true
+			EmitDiagnostic(requestCtx, DiagnosticEvent{Event: "retry", Source: "network", Attempt: attempt + 1, DelayMS: networkRetryDelay.Milliseconds()})
 			if err := waitForRetry(requestCtx, networkRetryDelay); err != nil {
 				return finishRateLimitedRequest(nil, err, cancel)
 			}
@@ -323,6 +324,7 @@ func (c *Client) doRequestWithPolicyContext(
 			return finishRateLimitedRequest(resp, nil, cancel)
 		}
 
+		EmitDiagnostic(requestCtx, DiagnosticEvent{Event: "retry", Source: "rate-limit", Attempt: attempt + 1, DelayMS: delay.Milliseconds(), Status: resp.StatusCode})
 		closeRetryResponse(resp)
 		if c.retryWriter != nil {
 			fmt.Fprintf(c.retryWriter, "Rate limited by AtomGit; retrying in %s (attempt %d/%d).\n", delay, attempt+1, maxAttempts)

@@ -15,6 +15,7 @@ import (
 	"atomgit.com/hust-open-atom-club/atomgit-cli/pkg/cmd/branch"
 	"atomgit.com/hust-open-atom-club/atomgit-cli/pkg/cmd/browse"
 	"atomgit.com/hust-open-atom-club/atomgit-cli/pkg/cmd/commit"
+	"atomgit.com/hust-open-atom-club/atomgit-cli/pkg/cmd/diagnose"
 	"atomgit.com/hust-open-atom-club/atomgit-cli/pkg/cmd/discussion"
 	"atomgit.com/hust-open-atom-club/atomgit-cli/pkg/cmd/doctor"
 	"atomgit.com/hust-open-atom-club/atomgit-cli/pkg/cmd/issue"
@@ -111,6 +112,23 @@ func newCmdRootWithWriters(f *cmdutil.Factory, stdout, stderr io.Writer) (*cobra
 
 	// Add commands
 	cmd.AddCommand(doctor.NewCmdDoctor(f))
+	cmd.AddCommand(diagnose.NewCmdDiagnose(func(c *cobra.Command, args []string) error {
+		expanded, err := ExpandAlias(cmd, args)
+		if err != nil {
+			return err
+		}
+		if target, _, findErr := cmd.Find(expanded); findErr == nil && target != nil {
+			// Cobra caches the inherited context on the selected command. Restore
+			// it so reusing a command tree cannot enable tracing on a later call.
+			targetContext := target.Context()
+			defer target.SetContext(targetContext)
+			api.EmitDiagnostic(c.Context(), api.DiagnosticEvent{Event: "command", Source: target.CommandPath()})
+		}
+		previous := cmd.Context()
+		defer cmd.SetContext(previous)
+		cmd.SetArgs(expanded)
+		return cmd.ExecuteContext(c.Context())
+	}))
 	cmd.AddCommand(schema.NewCmdSchema())
 	cmd.AddCommand(apiCmd.NewCmdAPI(f))
 	cmd.AddCommand(repo.NewCmdRepo(f))
