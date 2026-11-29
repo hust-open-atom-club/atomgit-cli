@@ -53,7 +53,7 @@ func TestDiagnosePreservesInvocation(t *testing.T) {
 			}
 			root.SetArgs(args)
 			err = root.ExecuteContext(context.Background())
-			if err != targetErr {
+			if !errors.Is(err, targetErr) {
 				t.Fatalf("error=%v want %v", err, targetErr)
 			}
 			wantPosts := 0

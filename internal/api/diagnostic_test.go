@@ -74,7 +74,7 @@ func TestDiagnosticBodyCancellationAndFailure(t *testing.T) {
 		ctx := WithDiagnostics(context.Background(), NewDiagnostics(&out))
 		b := &diagnosticBody{ReadCloser: diagnosticFailedBody{cause}, ctx: ctx}
 		_, err := b.Read(make([]byte, 1))
-		if err != cause {
+		if !errors.Is(err, cause) {
 			t.Fatalf("error changed: %v", err)
 		}
 		_ = b.Close()
@@ -242,8 +242,11 @@ func TestDiagnosticTransportErrorsExposeOnlyClassification(t *testing.T) {
 			ctx := WithDiagnostics(context.Background(), NewDiagnostics(&out))
 			req, _ := http.NewRequestWithContext(ctx, "GET", "https://api.atomgit.com/api/v5/user", nil)
 			transport := diagnosticTransport{base: diagnosticRoundTripFunc(func(*http.Request) (*http.Response, error) { return nil, tc.err })}
-			_, err := transport.RoundTrip(req)
-			if err != tc.err || !strings.Contains(out.String(), `"outcome":"`+tc.want+`"`) || strings.Contains(out.String(), "private-") {
+			resp, err := transport.RoundTrip(req)
+			if resp != nil {
+				_ = resp.Body.Close()
+			}
+			if !errors.Is(err, tc.err) || !strings.Contains(out.String(), `"outcome":"`+tc.want+`"`) || strings.Contains(out.String(), "private-") {
 				t.Fatalf("error=%v diagnostic=%s", err, out.String())
 			}
 		})
