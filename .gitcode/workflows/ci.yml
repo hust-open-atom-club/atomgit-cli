@@ -66,8 +66,19 @@ jobs:
       - name: Select release Go toolchain
         run: make go-version
 
-      - name: Check formatting and vet
-        run: time make lint
+      - name: Restore golangci-lint analysis cache
+        uses: cache
+        with:
+          path: ~/.cache/golangci-lint
+          key: golangci-lint-${{ runner.os }}-${{ hashFiles('.golangci-lint-version', '.golangci.yaml', 'go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
+          restore-keys: |
+            golangci-lint-${{ runner.os }}-${{ hashFiles('.golangci-lint-version', '.golangci.yaml', 'go.mod', 'go.sum') }}-
+
+      - name: Install pinned golangci-lint
+        run: sh scripts/install-golangci-lint.sh dist/tools
+
+      - name: Check formatting, modernization, and all lint targets
+        run: time make lint GOLANGCI_LINT="$PWD/dist/tools/golangci-lint"
 
       - name: Build CLI
         run: time make build

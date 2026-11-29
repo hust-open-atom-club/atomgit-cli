@@ -1,5 +1,7 @@
 GO ?= go
 GORELEASER ?= goreleaser
+GOLANGCI_LINT ?= golangci-lint
+LINT_TARGETS ?= linux/amd64 darwin/amd64 windows/amd64
 GOVULNCHECK_VERSION := v1.7.0
 GOVULNDB := https://vuln.go.dev
 GO_MIN_VERSION := $(shell sed -n 's/^go[[:space:]][[:space:]]*//p' go.mod)
@@ -45,7 +47,7 @@ PRERELEASE ?=
 
 .DEFAULT_GOAL := build
 
-.PHONY: all go-min-version go-version build cross-build install uninstall test test-min-go test-race test-contract test-contract-live test-platform-compile vet fix-check lint vulncheck fmt fmt-check docs-reference docs-reference-check docs-man docs-man-check coverage release release-snapshot publish clean help
+.PHONY: all go-min-version go-version build cross-build install uninstall test test-min-go test-race test-contract test-contract-live test-platform-compile vet fix-check lint lint-version vulncheck fmt fmt-check docs-reference docs-reference-check docs-man docs-man-check coverage release release-snapshot publish clean help
 
 all: lint test build
 
@@ -153,13 +155,23 @@ test-platform-compile:
 			$(GO) test -exec=true ./...; \
 	done
 
-vet:
-	$(GO) vet ./...
+lint-version:
+	@sh scripts/check-golangci-lint.sh "$(GOLANGCI_LINT)"
+
+vet: lint-version
+	"$(GOLANGCI_LINT)" run --enable-only govet ./...
 
 fix-check:
 	$(GO) fix -diff ./...
 
-lint: fmt-check vet fix-check
+lint: fmt-check fix-check
+	@set -eu; \
+	for target in $(LINT_TARGETS); do \
+		goos=$${target%/*}; \
+		goarch=$${target#*/}; \
+		echo "Linting $$goos/$$goarch"; \
+		GOOS="$$goos" GOARCH="$$goarch" "$(GOLANGCI_LINT)" run ./...; \
+	done
 
 vulncheck:
 	@GO="$(GO)" \
@@ -172,17 +184,11 @@ vulncheck:
 		VULNCHECK_BINARY_DIR="$(VULNCHECK_BINARY_DIR)" \
 		./scripts/vulncheck.sh
 
-fmt:
-	$(GO) fmt ./...
+fmt: lint-version
+	"$(GOLANGCI_LINT)" fmt ./...
 
-fmt-check:
-	@gofmt_bin="$$($(GO) env GOROOT)/bin/gofmt"; \
-	files="$$("$$gofmt_bin" -l .)"; \
-	test -z "$$files" || { \
-		echo "The following files need formatting:"; \
-		printf '%s\n' "$$files"; \
-		exit 1; \
-	}
+fmt-check: lint-version
+	"$(GOLANGCI_LINT)" fmt --diff ./...
 
 docs-reference:
 	$(GO) run ./scripts/generate-command-reference
@@ -262,8 +268,10 @@ help:
 	@echo "  make test-contract-live     Opt in to dedicated-account GET-only smoke checks"
 	@echo "  make test-race              Run race detection for $(RACE_PACKAGES)"
 	@echo "  make test-platform-compile  Compile tests for macOS and Windows targets"
+	@echo "  make lint-version           Verify the pinned golangci-lint version"
+	@echo "  make vet                    Run only govet for the current platform"
 	@echo "  make fix-check              Check for unapplied go fix suggestions"
-	@echo "  make lint                   Check formatting, go vet, and go fix suggestions"
+	@echo "  make lint                   Check formatting, go fix, and lint all three OS targets"
 	@echo "  make cross-build            Compile all seven supported release targets"
 	@echo "  make vulncheck              Build and scan all $(GO_TOOLCHAIN) release binaries"
 	@echo "  make coverage               Run tests and generate $(COVERAGE_FILE)"
@@ -273,7 +281,7 @@ help:
 	@echo "  make docs-man-check         Check manual coverage and reproducibility"
 	@echo ""
 	@echo "Maintenance:"
-	@echo "  make fmt                    Format Go source files in place"
+	@echo "  make fmt                    Format Go source files with configured gofmt"
 	@echo "  make release VERSION=vX.Y.Z Build a tagged release from a clean worktree"
 	@echo "  make release-snapshot VERSION=vX.Y.Z"
 	@echo "                              Build local test archives without tag validation"

@@ -1,17 +1,25 @@
 version: "2"
+run:
+  timeout: 10m
+
 linters:
-  default: standard
+  default: none
   enable:
     - asciicheck
     - bidichk
     - bodyclose
     - copyloopvar
     - durationcheck
+    - errcheck
     - errorlint
     - gocheckcompilerdirectives
     - gosec
+    - govet
+    - ineffassign
     - nolintlint
     - revive
+    - staticcheck
+    - unused
 
   settings:
     nolintlint:
@@ -40,3 +48,17 @@ linters:
       - path: _test\.go
         linters:
           - gosec # Defer security checks for test fixtures.
+
+formatters:
+  enable:
+    - gofmt
+  settings:
+    gofmt:
+      simplify: false
+  exclusions:
+    generated: disable
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
