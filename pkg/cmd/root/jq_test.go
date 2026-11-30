@@ -59,7 +59,7 @@ func TestNewCmdRootRegistersJQOnJSONCommands(t *testing.T) {
 func TestRootJQFiltersPRViewWithoutExplicitJSON(t *testing.T) {
 	factory := &cmdutil.Factory{
 		Config: rootTestConfig{},
-		HttpClient: func() (*http.Client, error) {
+		HTTPClient: func() (*http.Client, error) {
 			return &http.Client{Transport: rootRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				body := "[]"
 				switch req.URL.Path {
@@ -117,7 +117,7 @@ func TestRootInvalidJQDoesNotSendRequests(t *testing.T) {
 	requests := 0
 	factory := &cmdutil.Factory{
 		Config: rootTestConfig{},
-		HttpClient: func() (*http.Client, error) {
+		HTTPClient: func() (*http.Client, error) {
 			return &http.Client{Transport: rootRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				requests++
 				return &http.Response{
