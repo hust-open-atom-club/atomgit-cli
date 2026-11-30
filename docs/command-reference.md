@@ -239,6 +239,7 @@
 - [ag-cli run step-log](#ag-cli-run-step-log) — Fetch step-level logs for a workflow job
 - [ag-cli run stop](#ag-cli-run-stop) — Stop a running workflow run
 - [ag-cli run view](#ag-cli-run-view) — View a workflow run, jobs, logs, and artifacts
+- [ag-cli run watch](#ag-cli-run-watch) — Watch a workflow run until it finishes
 - [ag-cli runner](#ag-cli-runner) — Inspect AtomGit Actions host runners
 - [ag-cli runner list](#ag-cli-runner-list) — List host runners configured for a repository
 - [ag-cli runner shared](#ag-cli-runner-shared) — List host runners shared with a repository
@@ -6346,6 +6347,7 @@ Inspect and manage AtomGit Actions workflow runs and artifacts
 List and inspect AtomGit Actions workflow runs, jobs, logs, and artifacts.
 
 Cancel (or stop), rerun, and retry workflow runs after confirmation.
+Watch a run until it finishes.
 Artifacts can be deleted after confirmation.
 Workflow run dispatch and deletion operations are not supported.
 
@@ -6633,6 +6635,36 @@ ag-cli run view owner/repo 12345 --job job-id --log
 ag-cli run view owner/repo 12345 --job job-id --log-file job-logs.zip
 ag-cli run view owner/repo 12345 --artifact artifact-id
 ag-cli run view owner/repo 12345 --artifact artifact-id --artifact-file build.zip --overwrite
+```
+
+
+## ag-cli run watch
+
+Usage: `ag-cli run watch [<owner>/<repo>] <run-id> [flags]`
+
+Watch a workflow run until it finishes
+
+Watch a workflow run until it finishes
+
+When OWNER/REPO is omitted, the repository is inferred from the current Git repository. An explicit OWNER/REPO argument always takes precedence. Remote selection prefers remote.pushDefault, the current branch upstream, origin, then a unique AtomGit/GitCode remote.
+
+### Flags
+
+| Flag | Description | Default | Scope |
+| --- | --- | --- | --- |
+| `--base-url` | Override the API server origin for this command only | `https://api.atomgit.com` | inherited |
+| `--exit-status` | Exit with a non-zero status when the run does not complete successfully | `false` | local |
+| `--raw-output` | Disable terminal output sanitization for machine processing | `false` | inherited |
+| `--token` | Use an access token for this command only | `` | inherited |
+| `-h, --help` | Show help for command | `false` | inherited |
+| `-i, --interval` | Polling interval (at least 1s) | `3s` | local |
+
+### Example
+
+```bash
+ag-cli run watch owner/repo 12345
+ag-cli run watch 12345 --interval 5s
+ag-cli run watch owner/repo 12345 --exit-status
 ```
 
 

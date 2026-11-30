@@ -15,12 +15,14 @@ func NewCmdRun(f *cmdutil.Factory) *cobra.Command {
 		Long: `List and inspect AtomGit Actions workflow runs, jobs, logs, and artifacts.
 
 Cancel (or stop), rerun, and retry workflow runs after confirmation.
+Watch a run until it finishes.
 Artifacts can be deleted after confirmation.
 Workflow run dispatch and deletion operations are not supported.`,
 	}
 
 	cmd.AddCommand(newCmdRunList(f))
 	cmd.AddCommand(newCmdRunView(f))
+	cmd.AddCommand(newCmdRunWatch(f))
 	cmd.AddCommand(newCmdRunStepLog(f))
 	cmd.AddCommand(newCmdRunArtifact(f))
 	cmd.AddCommand(newCmdRunStop(f))

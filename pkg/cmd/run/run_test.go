@@ -72,6 +72,7 @@ func TestNewCmdRunRegistersCommandsAndFlags(t *testing.T) {
 	want := map[string][]string{
 		"list":     {"actor", "branch", "end-time", "event", "json", "limit", "pr", "start-time", "status", "workflow", "workflow-name"},
 		"view":     {"artifact", "artifact-file", "job", "log", "log-file", "overwrite"},
+		"watch":    {"interval", "exit-status"},
 		"step-log": {"output", "overwrite"},
 		"artifact": {},
 		"cancel":   {"yes"},
