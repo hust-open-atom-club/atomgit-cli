@@ -294,6 +294,14 @@ ag-cli repo mirror list owner/my-project --limit 100 --json
 ag-cli repo mirror view
 ag-cli repo mirror view owner/my-project --json
 
+# 立即触发仓库镜像同步（异步；不会修改本地 Git remote）
+ag-cli repo mirror sync
+ag-cli repo mirror sync owner/my-project --json
+
+# 立即触发指定推送镜像的同步（ID 来自 mirror list）
+ag-cli repo mirror push 42
+ag-cli repo mirror push 42 owner/my-project --json
+
 # 克隆仓库
 ag-cli repo clone owner/repo
 ag-cli repo clone owner/repo --branch dev
@@ -456,6 +464,8 @@ ag-cli repo policy edit owner/repo --section pull-request --forbidden-pr-related
 `ag-cli repo push-rule view` 展示签名提交要求、提交信息正则、单文件大小限制、管理员豁免和强推限制。`ag-cli repo push-rule edit` 只发送命令行中明确指定的字段，并保留显式的 `false`、空字符串和 `0`；未指定的远端规则保持不变。所有更新默认需要确认，可使用 `--yes` 跳过。仓库级推送规则与分支、标签保护规则相互独立。
 
 `ag-cli repo mirror list` 通过 `/push_remote_mirrors` 分页列出 AtomGit 上配置的推送镜像，`ag-cli repo mirror view` 通过 `/repo_remote_mirror` 查看仓库镜像状态。两个命令都只发送 GET 请求，不会创建、修改或触发镜像同步，也不会同步或修改本地 Git remote。文本和 JSON 输出会删除镜像 URL 中的 userinfo、查询参数和 fragment，并对返回的错误或消息中的嵌入 URL 做同样处理；未由 API 返回的状态、时间和错误字段不会被补造。
+
+`ag-cli repo mirror sync` 通过 `POST /repos/{owner}/{repo}/sync_remote_mirror` 请求立即同步仓库远程镜像；`ag-cli repo mirror push <id>` 通过 `POST /repos/{owner}/{repo}/push_remote_mirrors/{remote_mirror_id}` 请求立即同步指定推送镜像，镜像 ID 来自 `repo mirror list`。两者都只发送一次 POST，不会自动重试或跟随重定向，接受 HTTP 200 或 202 即表示 AtomGit 已受理异步同步请求，不代表同步已经完成；可随后用 `view` 或 `list` 查看状态。命令不会修改镜像配置或本地 Git remote。文本和 JSON 输出中的服务器消息同样经过凭据脱敏。
 
 `ag-cli repo sync` 仅更新 AtomGit 上的远端 Fork。命令会先验证仓库确为 Fork、上游存在且目标分支在两端都可读取；未指定 `--branch` 时使用 Fork 的默认分支。默认同步不会覆盖分叉提交，冲突时返回非零退出码。`--force` 可能覆盖 Fork 上的分叉提交，因此需要交互确认；仅在已审查目标后才应结合 `--yes` 使用。
 

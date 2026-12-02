@@ -152,6 +152,123 @@ func TestRemoteMirrorErrorsRedactCredentialBearingURLs(t *testing.T) {
 	}
 }
 
+func TestSyncRepositoryRemoteMirrorAccepts202AndSanitizesMessage(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Fatalf("method = %q", r.Method)
+		}
+		if r.URL.Path != "/repos/team/demo/sync_remote_mirror" || r.URL.RawQuery != "" {
+			t.Fatalf("request URL = %s", r.URL.String())
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer test-token" {
+			t.Fatalf("Authorization = %q", got)
+		}
+		w.WriteHeader(http.StatusAccepted)
+		fmt.Fprint(w, `{"message":"queued for https://user:secret@example.com/repo.git?token=hidden#fragment"}`)
+	})
+
+	result, err := SyncRepositoryRemoteMirror(client, "team", "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.StatusCode != http.StatusAccepted {
+		t.Fatalf("StatusCode = %d, want 202", result.StatusCode)
+	}
+	if result.Message == nil || *result.Message != "queued for https://example.com/repo.git" {
+		t.Fatalf("Message = %v", result.Message)
+	}
+}
+
+func TestSyncRepositoryRemoteMirrorAcceptsEmptyOrNonJSONSuccessBody(t *testing.T) {
+	tests := []struct {
+		name       string
+		statusCode int
+		body       string
+	}{
+		{name: "empty 200", statusCode: http.StatusOK},
+		{name: "empty 202", statusCode: http.StatusAccepted},
+		{name: "non-JSON 202", statusCode: http.StatusAccepted, body: "Accepted"},
+		{name: "JSON without message", statusCode: http.StatusAccepted, body: `{}`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			client := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(test.statusCode)
+				fmt.Fprint(w, test.body)
+			})
+			result, err := SyncRepositoryRemoteMirror(client, "team", "demo")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.StatusCode != test.statusCode || result.Message != nil {
+				t.Fatalf("result = %#v, want status %d and no message", result, test.statusCode)
+			}
+		})
+	}
+}
+
+func TestSyncRepositoryRemoteMirrorRejectsUnexpectedStatusAndRedacts(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		fmt.Fprint(w, `{"message":"cannot sync https://user:secret@example.com/repo.git?token=hidden"}`)
+	})
+
+	_, err := SyncRepositoryRemoteMirror(client, "team", "demo")
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !IsHTTPStatus(err, http.StatusForbidden) {
+		t.Fatalf("error no longer unwraps to HTTP status: %v", err)
+	}
+	for _, secret := range []string{"user", "secret", "token", "hidden"} {
+		if strings.Contains(err.Error(), secret) {
+			t.Fatalf("error leaked %q: %v", secret, err)
+		}
+	}
+	if !strings.Contains(err.Error(), "https://example.com/repo.git") {
+		t.Fatalf("error lost sanitized destination: %v", err)
+	}
+}
+
+func TestSyncRepositoryPushRemoteMirrorUsesIDPath(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Fatalf("method = %q", r.Method)
+		}
+		if r.URL.Path != "/repos/team/demo/push_remote_mirrors/42" || r.URL.RawQuery != "" {
+			t.Fatalf("request URL = %s", r.URL.String())
+		}
+		w.WriteHeader(http.StatusAccepted)
+		fmt.Fprint(w, `{"message":"202 Accepted"}`)
+	})
+
+	result, err := SyncRepositoryPushRemoteMirror(client, "team", "demo", 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.StatusCode != http.StatusAccepted || result.Message == nil || *result.Message != "202 Accepted" {
+		t.Fatalf("result = %#v", result)
+	}
+}
+
+func TestSyncRepositoryPushRemoteMirrorRejectsInvalidIDBeforeRequest(t *testing.T) {
+	for _, id := range []int64{0, -1} {
+		t.Run(fmt.Sprint(id), func(t *testing.T) {
+			requests := 0
+			client := newTestClient(t, func(http.ResponseWriter, *http.Request) {
+				requests++
+			})
+			_, err := SyncRepositoryPushRemoteMirror(client, "team", "demo", id)
+			if err == nil || !strings.Contains(err.Error(), "invalid remote mirror ID") {
+				t.Fatalf("error = %v", err)
+			}
+			if requests != 0 {
+				t.Fatalf("requests = %d, want 0", requests)
+			}
+		})
+	}
+}
+
 func TestSanitizeRemoteMirrorURLHandlesSCPStyleUserinfo(t *testing.T) {
 	if got := sanitizeRemoteMirrorURL("deploy@example.com:team/repo.git"); got != "example.com:team/repo.git" {
 		t.Fatalf("sanitizeRemoteMirrorURL() = %q", got)
