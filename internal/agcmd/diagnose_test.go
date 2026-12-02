@@ -3,6 +3,7 @@ package agcmd
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -40,8 +41,11 @@ func TestDiagnosePreservesReadOnlyStartup(t *testing.T) {
 				t.Fatalf("credential content changed: %v", err)
 			}
 			info, err := os.Stat(token)
-			if err != nil || info.Mode().Perm() != 0o644 {
-				t.Fatalf("credential permissions changed: %v", err)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if runtime.GOOS != "windows" && info.Mode().Perm() != 0o644 {
+				t.Fatalf("credential permissions changed: got %04o, want 0644", info.Mode().Perm())
 			}
 		})
 	}
