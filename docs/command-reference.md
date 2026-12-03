@@ -199,8 +199,10 @@
 - [ag-cli repo insights stargazers](#ag-cli-repo-insights-stargazers) — List repository stargazers
 - [ag-cli repo insights watchers](#ag-cli-repo-insights-watchers) — List repository watchers
 - [ag-cli repo list](#ag-cli-repo-list) — List repositories
-- [ag-cli repo mirror](#ag-cli-repo-mirror) — Inspect repository remote mirrors
+- [ag-cli repo mirror](#ag-cli-repo-mirror) — Inspect and synchronize repository remote mirrors
 - [ag-cli repo mirror list](#ag-cli-repo-mirror-list) — List configured push remote mirrors
+- [ag-cli repo mirror push](#ag-cli-repo-mirror-push) — Trigger a push remote mirror synchronization
+- [ag-cli repo mirror sync](#ag-cli-repo-mirror-sync) — Trigger a repository remote mirror synchronization
 - [ag-cli repo mirror view](#ag-cli-repo-mirror-view) — View repository remote mirror state
 - [ag-cli repo module](#ag-cli-repo-module) — Manage repository module switches
 - [ag-cli repo module edit](#ag-cli-repo-module-edit) — Edit repository module switches
@@ -5445,9 +5447,9 @@ ag-cli repo list alice --json
 
 Usage: `ag-cli repo mirror`
 
-Inspect repository remote mirrors
+Inspect and synchronize repository remote mirrors
 
-Inspect configured push mirrors and repository mirror state. These commands are read-only and do not synchronize local Git remotes.
+Inspect configured push mirrors and repository mirror state, or request an asynchronous mirror synchronization. `list` and `view` are read-only; `sync` and `push` send one POST request and do not modify local Git remotes or mirror configuration.
 
 When OWNER/REPO is omitted, the repository is inferred from the current Git repository. An explicit OWNER/REPO argument always takes precedence. Remote selection prefers remote.pushDefault, the current branch upstream, origin, then a unique AtomGit/GitCode remote.
 
@@ -5488,6 +5490,84 @@ When OWNER/REPO is omitted, the repository is inferred from the current Git repo
 ag-cli repo mirror list owner/repo
 ag-cli repo mirror list owner/repo --limit 100 --json
 ag-cli repo mirror list
+```
+
+
+## ag-cli repo mirror push
+
+Usage: `ag-cli repo mirror push <remote-mirror-id> [<owner>/<repo>] [flags]`
+
+Trigger a push remote mirror synchronization
+
+Request an immediate synchronization of one configured push remote mirror.
+
+The remote mirror ID is listed by `ag-cli repo mirror list`. AtomGit accepts the
+request and continues synchronizing asynchronously. Success means the request
+was accepted (HTTP 200 or 202), not that the mirror has finished updating. This
+command does not modify local Git remotes or configured mirror settings.
+
+When OWNER/REPO is omitted, the repository is inferred from the current Git repository. An explicit OWNER/REPO argument always takes precedence. Remote selection prefers remote.pushDefault, the current branch upstream, origin, then a unique AtomGit/GitCode remote.
+
+### Flags
+
+| Flag | Description | Default | Scope |
+| --- | --- | --- | --- |
+| `--base-url` | Override the API server origin for this command only | `https://api.atomgit.com` | inherited |
+| `--json` | Output the synchronization request result as JSON | `false` | local |
+| `--raw-output` | Disable terminal output sanitization for machine processing | `false` | inherited |
+| `--token` | Use an access token for this command only | `` | inherited |
+| `-h, --help` | Show help for command | `false` | inherited |
+
+### Example
+
+```bash
+# Synchronize push mirror 42 for the current repository
+ag-cli repo mirror push 42
+
+# Synchronize push mirror 42 for an explicit repository
+ag-cli repo mirror push 42 owner/repo
+
+# Emit the accepted request as JSON
+ag-cli repo mirror push 42 owner/repo --json
+```
+
+
+## ag-cli repo mirror sync
+
+Usage: `ag-cli repo mirror sync [<owner>/<repo>] [flags]`
+
+Trigger a repository remote mirror synchronization
+
+Request an immediate synchronization of the repository's remote mirror.
+
+AtomGit accepts the request and continues synchronizing asynchronously. Success
+means the request was accepted (HTTP 200 or 202), not that the mirror has
+finished updating. Use `ag-cli repo mirror view` to inspect the resulting state.
+This command does not modify local Git remotes or configured mirror settings.
+
+When OWNER/REPO is omitted, the repository is inferred from the current Git repository. An explicit OWNER/REPO argument always takes precedence. Remote selection prefers remote.pushDefault, the current branch upstream, origin, then a unique AtomGit/GitCode remote.
+
+### Flags
+
+| Flag | Description | Default | Scope |
+| --- | --- | --- | --- |
+| `--base-url` | Override the API server origin for this command only | `https://api.atomgit.com` | inherited |
+| `--json` | Output the synchronization request result as JSON | `false` | local |
+| `--raw-output` | Disable terminal output sanitization for machine processing | `false` | inherited |
+| `--token` | Use an access token for this command only | `` | inherited |
+| `-h, --help` | Show help for command | `false` | inherited |
+
+### Example
+
+```bash
+# Synchronize the current repository's remote mirror
+ag-cli repo mirror sync
+
+# Synchronize an explicit repository's remote mirror
+ag-cli repo mirror sync owner/repo
+
+# Emit the accepted request as JSON
+ag-cli repo mirror sync owner/repo --json
 ```
 
 

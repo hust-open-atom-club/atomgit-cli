@@ -130,6 +130,29 @@ func TestNewCmdRepoRegistersSubcommandsAndFlags(t *testing.T) {
 	if mirrorView.Flags().Lookup("json") == nil {
 		t.Error("mirror view --json flag was not registered")
 	}
+	mirrorSync, _, err := cmd.Find([]string{"mirror", "sync"})
+	if err != nil || mirrorSync.Name() != "sync" {
+		t.Fatalf("mirror sync command: %v", err)
+	}
+	if mirrorSync.Flags().Lookup("json") == nil {
+		t.Error("mirror sync --json flag was not registered")
+	}
+	if err := mirrorSync.Args(mirrorSync, []string{"owner/repo", "extra"}); err == nil {
+		t.Fatal("mirror sync accepted too many arguments")
+	}
+	mirrorPush, _, err := cmd.Find([]string{"mirror", "push"})
+	if err != nil || mirrorPush.Name() != "push" {
+		t.Fatalf("mirror push command: %v", err)
+	}
+	if mirrorPush.Flags().Lookup("json") == nil {
+		t.Error("mirror push --json flag was not registered")
+	}
+	if err := mirrorPush.Args(mirrorPush, nil); err == nil {
+		t.Fatal("mirror push accepted no remote mirror ID")
+	}
+	if err := mirrorPush.Args(mirrorPush, []string{"42", "owner/repo", "extra"}); err == nil {
+		t.Fatal("mirror push accepted too many arguments")
+	}
 	pushRuleEdit, _, _ := cmd.Find([]string{"push-rule", "edit"})
 	for _, flag := range []string{"reject-not-signed-by-gpg", "commit-message-regex", "max-file-size", "skip-rule-for-owner", "deny-force-push", "yes", "json"} {
 		if pushRuleEdit.Flags().Lookup(flag) == nil {

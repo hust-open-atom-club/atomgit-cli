@@ -177,6 +177,208 @@ func TestRepoMirrorViewTextRendersFailedState(t *testing.T) {
 	}
 }
 
+func TestRepoMirrorSyncTextAndJSON(t *testing.T) {
+	transport := forkRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Method != http.MethodPost || req.URL.Path != "/api/v5/repos/team/demo/sync_remote_mirror" {
+			t.Fatalf("request = %s %s", req.Method, req.URL.Path)
+		}
+		if req.URL.RawQuery != "" {
+			t.Fatalf("query = %q", req.URL.RawQuery)
+		}
+		return forkResponse(http.StatusAccepted, `{"message":"202 Accepted"}`), nil
+	})
+	factory := repoFactory(repoCommandConfig{token: "token"}, transport)
+
+	textCommand := newCmdRepoMirrorSync(factory)
+	var out bytes.Buffer
+	textCommand.SetOut(&out)
+	textCommand.SetArgs([]string{"team/demo"})
+	if err := textCommand.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	wantText := "Synchronization request accepted for repository mirror of team/demo (HTTP 202 Accepted)."
+	if got := strings.TrimSpace(out.String()); got != wantText {
+		t.Fatalf("text output = %q, want %q", got, wantText)
+	}
+
+	jsonCommand := newCmdRepoMirrorSync(factory)
+	out.Reset()
+	jsonCommand.SetOut(&out)
+	jsonCommand.SetArgs([]string{"team/demo", "--json"})
+	if err := jsonCommand.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var result map[string]any
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]any{
+		"repository": "team/demo",
+		"type":       "repository",
+		"statusCode": float64(http.StatusAccepted),
+		"message":    "202 Accepted",
+	} {
+		if got := result[key]; got != want {
+			t.Errorf("%s = %#v, want %#v", key, got, want)
+		}
+	}
+	if _, exists := result["id"]; exists {
+		t.Errorf("repository sync JSON emitted a push mirror ID: %s", out.String())
+	}
+}
+
+func TestRepoMirrorSyncOmitsAbsentMessageFromJSON(t *testing.T) {
+	factory := repoFactory(repoCommandConfig{token: "token"}, forkRoundTripFunc(func(*http.Request) (*http.Response, error) {
+		return forkResponse(http.StatusOK, ""), nil
+	}))
+	cmd := newCmdRepoMirrorSync(factory)
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"team/demo", "--json"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var result map[string]any
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := result["message"]; exists {
+		t.Fatalf("empty message was emitted: %s", out.String())
+	}
+	if result["statusCode"] != float64(http.StatusOK) {
+		t.Fatalf("statusCode = %#v", result["statusCode"])
+	}
+}
+
+func TestRepoMirrorPushTextAndJSON(t *testing.T) {
+	transport := forkRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Method != http.MethodPost || req.URL.Path != "/api/v5/repos/team/demo/push_remote_mirrors/42" {
+			t.Fatalf("request = %s %s", req.Method, req.URL.Path)
+		}
+		return forkResponse(http.StatusAccepted, `{"message":"sync started"}`), nil
+	})
+	factory := repoFactory(repoCommandConfig{token: "token"}, transport)
+
+	textCommand := newCmdRepoMirrorPush(factory)
+	var out bytes.Buffer
+	textCommand.SetOut(&out)
+	textCommand.SetArgs([]string{"42", "team/demo"})
+	if err := textCommand.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	wantText := "Synchronization request accepted for push remote mirror 42 of team/demo (HTTP 202 Accepted): sync started"
+	if got := strings.TrimSpace(out.String()); got != wantText {
+		t.Fatalf("text output = %q, want %q", got, wantText)
+	}
+
+	jsonCommand := newCmdRepoMirrorPush(factory)
+	out.Reset()
+	jsonCommand.SetOut(&out)
+	jsonCommand.SetArgs([]string{"42", "team/demo", "--json"})
+	if err := jsonCommand.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var result map[string]any
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]any{
+		"repository": "team/demo",
+		"type":       "push",
+		"id":         float64(42),
+		"statusCode": float64(http.StatusAccepted),
+		"message":    "sync started",
+	} {
+		if got := result[key]; got != want {
+			t.Errorf("%s = %#v, want %#v", key, got, want)
+		}
+	}
+}
+
+func TestRepoMirrorSyncInfersRepository(t *testing.T) {
+	transport := forkRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path != "/api/v5/repos/inferred/repo/sync_remote_mirror" {
+			t.Fatalf("path = %q", req.URL.Path)
+		}
+		return forkResponse(http.StatusAccepted, ""), nil
+	})
+	factory := repoFactory(repoCommandConfig{token: "token"}, transport)
+	factory.RepositoryResolver = func() (cmdutil.Repository, error) {
+		return cmdutil.Repository{Owner: "inferred", Name: "repo"}, nil
+	}
+	cmd := newCmdRepoMirrorSync(factory)
+	cmd.SetOut(io.Discard)
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRepoMirrorPushRejectsInvalidIDBeforeAuthentication(t *testing.T) {
+	for _, id := range []string{"0", "-1", "abc", "1.5", ""} {
+		t.Run(id, func(t *testing.T) {
+			cfg := &repoRecordingConfig{}
+			cmd := newCmdRepoMirrorPush(&cmdutil.Factory{Config: cfg})
+			cmd.SetOut(io.Discard)
+			err := cmd.RunE(cmd, []string{id, "team/demo"})
+			if err == nil || !strings.Contains(err.Error(), "invalid remote mirror ID") {
+				t.Fatalf("error = %v", err)
+			}
+			if cfg.getTokenCalls != 0 {
+				t.Fatalf("GetToken calls = %d", cfg.getTokenCalls)
+			}
+		})
+	}
+}
+
+func TestRepoMirrorSyncAPIErrorsAreContextualAndRedacted(t *testing.T) {
+	tests := []struct {
+		name       string
+		command    string
+		statusCode int
+		want       string
+	}{
+		{name: "sync missing", command: "sync", statusCode: http.StatusNotFound, want: "repository remote mirror was not found for team/demo"},
+		{name: "sync permission", command: "sync", statusCode: http.StatusForbidden, want: "failed to trigger repository mirror synchronization for team/demo"},
+		{name: "push missing", command: "push", statusCode: http.StatusNotFound, want: "push remote mirror 42 was not found for team/demo"},
+		{name: "push server error", command: "push", statusCode: http.StatusInternalServerError, want: "failed to trigger push remote mirror 42 synchronization for team/demo"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			transport := forkRoundTripFunc(func(*http.Request) (*http.Response, error) {
+				body := fmt.Sprintf(`{"message":"cannot reach https://user:secret@example.com/repo.git?token=hidden status %d"}`, test.statusCode)
+				return forkResponse(test.statusCode, body), nil
+			})
+			factory := repoFactory(repoCommandConfig{token: "token"}, transport)
+			var cmd interface {
+				SetOut(io.Writer)
+				SetArgs([]string)
+				Execute() error
+			}
+			if test.command == "sync" {
+				cmd = newCmdRepoMirrorSync(factory)
+			} else {
+				cmd = newCmdRepoMirrorPush(factory)
+			}
+			cmd.SetOut(io.Discard)
+			if test.command == "sync" {
+				cmd.SetArgs([]string{"team/demo"})
+			} else {
+				cmd.SetArgs([]string{"42", "team/demo"})
+			}
+			err := cmd.Execute()
+			if err == nil || !strings.Contains(err.Error(), test.want) || !strings.Contains(err.Error(), fmt.Sprint(test.statusCode)) {
+				t.Fatalf("error = %v", err)
+			}
+			for _, secret := range []string{"user", "secret", "token", "hidden"} {
+				if strings.Contains(err.Error(), secret) {
+					t.Fatalf("error leaked %q: %v", secret, err)
+				}
+			}
+		})
+	}
+}
+
 func TestRepoMirrorInfersRepository(t *testing.T) {
 	transport := forkRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Path != "/api/v5/repos/inferred/repo/repo_remote_mirror" {

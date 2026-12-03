@@ -1,13 +1,20 @@
 package api
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
 )
 
-const remoteMirrorPageSize = 100
+const (
+	remoteMirrorPageSize         = 100
+	remoteMirrorSyncResponseSize = 64 << 10
+)
 
 var (
 	remoteMirrorURLPattern      = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s"'<>]+`)
@@ -60,6 +67,73 @@ func GetRepositoryRemoteMirror(client *Client, owner, repo string) (RemoteMirror
 		return RemoteMirror{}, redactRemoteMirrorError(err)
 	}
 	return sanitizeRemoteMirror(mirror), nil
+}
+
+// RemoteMirrorSyncResult describes an accepted asynchronous mirror
+// synchronization request. Message preserves an optional server message after
+// credential redaction; StatusCode is the exact HTTP status AtomGit returned.
+type RemoteMirrorSyncResult struct {
+	StatusCode int
+	Message    *string
+}
+
+// SyncRepositoryRemoteMirror requests an immediate synchronization of the
+// repository's pull remote mirror. AtomGit accepts the request and continues
+// the synchronization asynchronously, so HTTP 200 and 202 both mean accepted,
+// not completed.
+func SyncRepositoryRemoteMirror(client *Client, owner, repo string) (RemoteMirrorSyncResult, error) {
+	path := fmt.Sprintf("/repos/%s/%s/sync_remote_mirror", url.PathEscape(owner), url.PathEscape(repo))
+	return requestRemoteMirrorSync(client, path)
+}
+
+// SyncRepositoryPushRemoteMirror requests an immediate synchronization of one
+// configured push remote mirror. The remote mirror ID comes from
+// ListRepositoryPushRemoteMirrors.
+func SyncRepositoryPushRemoteMirror(client *Client, owner, repo string, remoteMirrorID int64) (RemoteMirrorSyncResult, error) {
+	if remoteMirrorID <= 0 {
+		return RemoteMirrorSyncResult{}, fmt.Errorf("invalid remote mirror ID: %d (must be positive)", remoteMirrorID)
+	}
+	path := fmt.Sprintf(
+		"/repos/%s/%s/push_remote_mirrors/%d",
+		url.PathEscape(owner),
+		url.PathEscape(repo),
+		remoteMirrorID,
+	)
+	return requestRemoteMirrorSync(client, path)
+}
+
+func requestRemoteMirrorSync(client *Client, path string) (RemoteMirrorSyncResult, error) {
+	if client == nil {
+		return RemoteMirrorSyncResult{}, fmt.Errorf("AtomGit API client is nil")
+	}
+	resp, err := client.DoRequestRawOnceWithBody(http.MethodPost, path, nil, "application/json", "application/json")
+	if err != nil {
+		return RemoteMirrorSyncResult{}, redactRemoteMirrorError(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
+		return RemoteMirrorSyncResult{}, redactRemoteMirrorError(NewHTTPError(resp))
+	}
+
+	result := RemoteMirrorSyncResult{StatusCode: resp.StatusCode}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, remoteMirrorSyncResponseSize))
+	if err != nil {
+		return RemoteMirrorSyncResult{}, redactRemoteMirrorError(fmt.Errorf("read response: %w", err))
+	}
+	var payload struct {
+		Message *string `json:"message"`
+	}
+	// The documented success response has no required body. Accept an empty or
+	// non-JSON body because the accepted status already confirms the request.
+	if len(bytes.TrimSpace(body)) == 0 || json.Unmarshal(body, &payload) != nil {
+		return result, nil
+	}
+	if payload.Message != nil {
+		message := sanitizeRemoteMirrorText(*payload.Message)
+		result.Message = &message
+	}
+	return result, nil
 }
 
 func sanitizeRemoteMirror(mirror RemoteMirror) RemoteMirror {
