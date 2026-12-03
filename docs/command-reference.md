@@ -114,7 +114,7 @@
 - [ag-cli org discussion view](#ag-cli-org-discussion-view) — View an organization discussion
 - [ag-cli org edit](#ag-cli-org-edit) — Edit an organization profile
 - [ag-cli org followers](#ag-cli-org-followers) — List organization followers
-- [ag-cli org list](#ag-cli-org-list) — List organizations for the authenticated user
+- [ag-cli org list](#ag-cli-org-list) — List organizations for the authenticated user or a specified user
 - [ag-cli org member](#ag-cli-org-member) — Invite or remove organization members
 - [ag-cli org member invite](#ag-cli-org-member-invite) — Invite a user to an organization
 - [ag-cli org member remove](#ag-cli-org-member-remove) — Remove a member from an organization
@@ -2616,7 +2616,7 @@ Usage: `ag-cli org`
 
 Manage organizations
 
-Create and edit organizations, list organizations associated with your AtomGit account, invite or remove members, inspect organization details, members, followers, repositories, Actions runner groups, and runner job history, and manage organization discussions.
+Create and edit organizations, list organizations associated with your AtomGit account or a specified user, invite or remove members, inspect organization details, members, followers, repositories, Actions runner groups, and runner job history, and manage organization discussions.
 
 ### Flags
 
@@ -3059,9 +3059,16 @@ ag-cli org followers hust-open-atom-club --json
 
 ## ag-cli org list
 
-Usage: `ag-cli org list [flags]`
+Usage: `ag-cli org list [<username>] [flags]`
 
-List organizations for the authenticated user
+List organizations for the authenticated user or a specified user
+
+List organizations for the authenticated user, or for an explicitly specified user.
+
+Without a username the authenticated-user endpoint (/users/orgs) is used and the
+existing JSON array output is preserved. With a username the command reads
+/users/{username}/orgs, URL-encodes the username, and wraps JSON output with the
+queried login. Authentication is required for both forms.
 
 ### Flags
 
@@ -3079,7 +3086,10 @@ List organizations for the authenticated user
 ```bash
 ag-cli org list
 ag-cli org list --limit 100
+ag-cli org list alice
+ag-cli org list alice --limit 100
 ag-cli org list --json
+ag-cli org list alice --json
 ```
 
 

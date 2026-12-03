@@ -62,11 +62,17 @@ func TestNewCmdOrgRegistersList(t *testing.T) {
 			t.Fatalf("list flag %q was not registered", flag)
 		}
 	}
-	if !strings.Contains(list.Example, "ag-cli org list --json") {
+	if !strings.Contains(list.Example, "ag-cli org list --json") || !strings.Contains(list.Example, "ag-cli org list alice --json") || !strings.Contains(list.Example, "ag-cli org list --limit 100") {
 		t.Fatalf("list examples = %q", list.Example)
 	}
-	if err := list.Args(list, []string{"extra"}); err == nil {
-		t.Fatal("org list accepted an argument")
+	if !strings.Contains(list.Use, "[<username>]") {
+		t.Fatalf("list use = %q", list.Use)
+	}
+	if err := list.Args(list, []string{"alice"}); err != nil {
+		t.Fatalf("list rejected an explicit username: %v", err)
+	}
+	if err := list.Args(list, []string{"alice", "extra"}); err == nil {
+		t.Fatal("org list accepted more than one argument")
 	}
 }
 
@@ -260,5 +266,208 @@ func TestOrgListReportsResponseErrors(t *testing.T) {
 				t.Fatalf("error = %v", err)
 			}
 		})
+	}
+}
+
+func TestOrgListExplicitUserText(t *testing.T) {
+	factory := orgFactory(orgTestConfig{}, func(req *http.Request) (*http.Response, error) {
+		if req.Method != http.MethodGet || req.URL.EscapedPath() != "/api/v5/users/alice/orgs" {
+			t.Fatalf("request = %s %s", req.Method, req.URL.EscapedPath())
+		}
+		if req.URL.Query().Get("page") != "1" || req.URL.Query().Get("per_page") != "100" {
+			t.Fatalf("query = %q", req.URL.RawQuery)
+		}
+		if got := req.Header.Get("Authorization"); got != "Bearer token" {
+			t.Fatalf("Authorization = %q", got)
+		}
+		return orgResponse(http.StatusOK, `[{"id":7,"path":"team","name":"Team","html_url":"https://example.test/team"}]`), nil
+	})
+	cmd := newCmdOrgList(factory)
+	var output bytes.Buffer
+	cmd.SetOut(&output)
+	cmd.SetArgs([]string{"alice"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`Organizations for user "alice":`, "PATH", "NAME", "URL", "team", "Team", "https://example.test/team"} {
+		if !strings.Contains(output.String(), want) {
+			t.Fatalf("output missing %q:\n%s", want, output.String())
+		}
+	}
+}
+
+func TestOrgListExplicitUserEmptyTextAndJSON(t *testing.T) {
+	factory := orgFactory(orgTestConfig{}, func(*http.Request) (*http.Response, error) {
+		return orgResponse(http.StatusOK, `[]`), nil
+	})
+
+	textCommand := newCmdOrgList(factory)
+	var output bytes.Buffer
+	textCommand.SetOut(&output)
+	textCommand.SetArgs([]string{"alice"})
+	if err := textCommand.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(output.String()); got != `No organizations found for user "alice".` {
+		t.Fatalf("text output = %q", got)
+	}
+
+	jsonCommand := newCmdOrgList(factory)
+	output.Reset()
+	jsonCommand.SetOut(&output)
+	jsonCommand.SetArgs([]string{"alice", "--json"})
+	if err := jsonCommand.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		Login         string             `json:"login"`
+		Organizations []organizationJSON `json:"organizations"`
+	}
+	if err := json.Unmarshal(output.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Login != "alice" || result.Organizations == nil || len(result.Organizations) != 0 {
+		t.Fatalf("JSON output = %s", output.String())
+	}
+	if !strings.Contains(output.String(), `"organizations": []`) {
+		t.Fatalf("empty organizations did not serialize as an array: %s", output.String())
+	}
+}
+
+func TestOrgListExplicitUserJSON(t *testing.T) {
+	factory := orgFactory(orgTestConfig{}, func(*http.Request) (*http.Response, error) {
+		return orgResponse(http.StatusOK, `[{"id":7,"path":"team","name":"Team","description":"Description","html_url":"https://example.test/team"}]`), nil
+	})
+	cmd := newCmdOrgList(factory)
+	var output bytes.Buffer
+	cmd.SetOut(&output)
+	cmd.SetArgs([]string{"alice", "--json"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		Login         string             `json:"login"`
+		Organizations []organizationJSON `json:"organizations"`
+	}
+	if err := json.Unmarshal(output.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	want := organizationJSON{ID: 7, Path: "team", Name: "Team", URL: "https://example.test/team", Description: "Description"}
+	if result.Login != "alice" || len(result.Organizations) != 1 || result.Organizations[0] != want {
+		t.Fatalf("JSON output = %s", output.String())
+	}
+}
+
+func TestOrgListExplicitUserValidatesUsernameBeforeCredentials(t *testing.T) {
+	for _, username := range []string{"", "   ", " alice", "alice ", " alice ", "alice/bob", "alice?bob", "alice#bob", "alice\\bob", ".", "..", "alice bob", "alice\nbob"} {
+		t.Run(strings.ReplaceAll(username, "\n", "\\n"), func(t *testing.T) {
+			requests := 0
+			tokenCalls := 0
+			factory := orgFactory(orgTestConfig{tokenCalls: &tokenCalls}, func(*http.Request) (*http.Response, error) {
+				requests++
+				return orgResponse(http.StatusOK, `[]`), nil
+			})
+			cmd := newCmdOrgList(factory)
+			cmd.SetOut(io.Discard)
+			err := cmd.RunE(cmd, []string{username})
+			if err == nil || !strings.Contains(err.Error(), "invalid username") {
+				t.Fatalf("error = %v", err)
+			}
+			if requests != 0 || tokenCalls != 0 {
+				t.Fatalf("requests = %d, token calls = %d; want 0, 0", requests, tokenCalls)
+			}
+		})
+	}
+}
+
+func TestOrgListExplicitUserErrors(t *testing.T) {
+	t.Run("authentication", func(t *testing.T) {
+		requests := 0
+		factory := orgFactory(orgTestConfig{tokenErr: config.ErrNotAuthenticated}, func(*http.Request) (*http.Response, error) {
+			requests++
+			return orgResponse(http.StatusOK, `[]`), nil
+		})
+		cmd := newCmdOrgList(factory)
+		cmd.SetOut(io.Discard)
+		err := cmd.RunE(cmd, []string{"alice"})
+		if err != config.ErrNotAuthenticated { //nolint:errorlint // This fixture expects the canonical authentication sentinel itself, not a wrapper.
+			t.Fatalf("error = %v, want canonical authentication error", err)
+		}
+		if requests != 0 {
+			t.Fatalf("requests = %d, want 0", requests)
+		}
+	})
+
+	t.Run("not found", func(t *testing.T) {
+		factory := orgFactory(orgTestConfig{}, func(*http.Request) (*http.Response, error) {
+			return orgResponse(http.StatusNotFound, `{"message":"not found"}`), nil
+		})
+		cmd := newCmdOrgList(factory)
+		cmd.SetOut(io.Discard)
+		err := cmd.RunE(cmd, []string{"alice"})
+		if err == nil || !strings.Contains(err.Error(), `failed to list organizations for user "alice"`) || !strings.Contains(err.Error(), "404") {
+			t.Fatalf("error = %v", err)
+		}
+	})
+
+	t.Run("invalid limit precedes username", func(t *testing.T) {
+		requests := 0
+		tokenCalls := 0
+		factory := orgFactory(orgTestConfig{tokenCalls: &tokenCalls}, func(*http.Request) (*http.Response, error) {
+			requests++
+			return orgResponse(http.StatusOK, `[]`), nil
+		})
+		cmd := newCmdOrgList(factory)
+		cmd.SetOut(io.Discard)
+		_ = cmd.Flags().Set("limit", "0")
+		err := cmd.RunE(cmd, []string{"alice"})
+		if err == nil || !strings.Contains(err.Error(), "must be positive") {
+			t.Fatalf("error = %v", err)
+		}
+		if requests != 0 || tokenCalls != 0 {
+			t.Fatalf("requests = %d, token calls = %d; want 0, 0", requests, tokenCalls)
+		}
+	})
+}
+
+func TestOrgListExplicitUserPaginatesAndHonorsLimit(t *testing.T) {
+	requests := 0
+	factory := orgFactory(orgTestConfig{}, func(req *http.Request) (*http.Response, error) {
+		requests++
+		if req.URL.EscapedPath() != "/api/v5/users/alice/orgs" {
+			t.Fatalf("path = %q", req.URL.EscapedPath())
+		}
+		if req.URL.Query().Get("page") != fmt.Sprint(requests) || req.URL.Query().Get("per_page") != "100" {
+			t.Fatalf("query = %q", req.URL.RawQuery)
+		}
+		count := 100
+		start := 0
+		if requests == 2 {
+			count = 2
+			start = 100
+		}
+		organizations := make([]api.Organization, count)
+		for index := range organizations {
+			organizations[index].Path = fmt.Sprintf("org-%d", start+index+1)
+		}
+		body, err := json.Marshal(organizations)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return orgResponse(http.StatusOK, string(body)), nil
+	})
+	cmd := newCmdOrgList(factory)
+	_ = cmd.Flags().Set("limit", "101")
+	var output bytes.Buffer
+	cmd.SetOut(&output)
+	cmd.SetArgs([]string{"alice"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if requests != 2 {
+		t.Fatalf("requests = %d, want 2", requests)
+	}
+	if !strings.Contains(output.String(), "org-101") || strings.Contains(output.String(), "org-102") {
+		t.Fatalf("output did not honor limit:\n%s", output.String())
 	}
 }
