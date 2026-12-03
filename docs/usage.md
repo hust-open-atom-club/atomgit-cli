@@ -617,6 +617,11 @@ ag-cli org create my-team --name 'My Team' --description 'Team projects' --visib
 # 列出当前账号所属的组织
 ag-cli org list
 
+# 列出指定用户所属的组织（需认证；用户名会做 URL 编码）
+ag-cli org list alice
+ag-cli org list alice --limit 100
+ag-cli org list alice --json
+
 # 限制返回数量
 ag-cli org list --limit 100
 
@@ -692,6 +697,8 @@ ag-cli org edit my-team --website www.example.com --json --yes
 创建使用 API v5 `POST /orgs`，只接受 HTTP 200，并校验返回的组织 ID 和路径。成功时显示组织路径以及服务端返回的 `web_url`；缺少 URL 时只显示路径，不拼接链接。写请求不会自动重试或跟随重定向；如果请求执行、响应读取或校验失败，或收到非预期的其他 2xx、3xx 或 5xx 响应，组织可能已经创建，命令会提示先在 AtomGit 确认状态再决定是否重试。
 
 `view` 输出组织路径、名称、可见性、描述和公开 URL。`members` 与 `repos` 支持分页，并在认证和网络请求前校验 `--limit`；空结果的 JSON 输出为 `[]`。仓库输出还包含描述、默认分支、主要语言、Star、Fork 和更新时间。
+
+`ag-cli org list [<username>]` 省略用户名时读取 API v5 `GET /users/orgs`，列出当前认证账号所属的组织，输出行为与 JSON 数组结构保持不变。显式指定用户名时读取 `GET /users/{username}/orgs`，用户名原样做 URL 路径编码；任何空白（包括首尾空白）、控制字符、`.`、`..` 以及 `/`、`?`、`#`、`\` 都会在认证和网络请求前拒绝，不会静默去除首尾空白。两种形式都要求认证。指定用户时文本输出会标明查询对象，JSON 为一个对象，包含 `login` 和组织数组 `organizations`，空列表仍为 `[]`；任一页失败或响应无法解析时返回非零退出码，不输出部分结果。该命令只读，不查询组织成员，也不修改成员关系或组织配置。
 
 `ag-cli org member` 不带子命令时显示帮助；漏写或拼错子命令并传入其他参数时返回非零退出码，不执行成员写操作。
 

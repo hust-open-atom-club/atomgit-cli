@@ -130,6 +130,11 @@ func TestActualTreeIsOfflineCompleteAndDeterministic(t *testing.T) {
 			t.Errorf("user followers manual missing %q", want)
 		}
 	}
+	for _, want := range []string{`\-\-limit`, `\-\-json`, "<username>", "organizations", "Authentication is required"} {
+		if !strings.Contains(first["ag-cli-org-list.1"], want) {
+			t.Errorf("org list manual missing %q", want)
+		}
+	}
 	second := pageMap(t, root)
 	if !reflect.DeepEqual(first, second) {
 		t.Fatal("generation is not deterministic")
