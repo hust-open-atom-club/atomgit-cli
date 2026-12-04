@@ -14,10 +14,8 @@ import (
 )
 
 func Main() int {
-	factory := &cmdutil.Factory{
-		BrowserOpener:      browser.NewSyncOpener(),
-		RepositoryResolver: cmdutil.NewGitRepositoryResolver(""),
-	}
+	factory := &cmdutil.Factory{BrowserOpener: browser.NewSyncOpener()}
+	factory.RepositoryResolver = cmdutil.NewGitRepositoryResolverWithContext("", factory.CommandContext)
 
 	rootCmd, err := root.NewCmdRoot(factory)
 	if err != nil {

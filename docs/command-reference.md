@@ -47,6 +47,7 @@
 - [ag-cli commit list](#ag-cli-commit-list) — List commits
 - [ag-cli commit patch](#ag-cli-commit-patch) — Show a commit's patch
 - [ag-cli commit view](#ag-cli-commit-view) — View a commit
+- [ag-cli diagnose](#ag-cli-diagnose) — Trace one command with bounded, redacted diagnostics on stderr
 - [ag-cli discussion](#ag-cli-discussion) — Manage repository discussions
 - [ag-cli discussion comment](#ag-cli-discussion-comment) — Manage discussion comments
 - [ag-cli discussion comment create](#ag-cli-discussion-comment-create) — Create a comment on a discussion
@@ -1215,6 +1216,35 @@ When OWNER/REPO is omitted, the repository is inferred from the current Git repo
 | `--token` | Use an access token for this command only | `` | inherited |
 | `-h, --help` | Show help for command | `false` | inherited |
 | `-w, --web` | Open a commit in the browser | `false` | local |
+
+
+## ag-cli diagnose
+
+Usage: `ag-cli diagnose -- <command> [args...]`
+
+Trace one command with bounded, redacted diagnostics on stderr
+
+Run one command with its usual behavior, interaction, stdout and exit status.
+Diagnostics go to stderr and never include arguments, bodies, credentials or
+raw URLs. Write commands retain their normal side effects. No report is uploaded.
+Use doctor for a predefined read-only health check instead.
+
+### Flags
+
+| Flag | Description | Default | Scope |
+| --- | --- | --- | --- |
+| `--base-url` | Override the API server origin for this command only | `https://api.atomgit.com` | inherited |
+| `--raw-output` | Disable terminal output sanitization for machine processing | `false` | inherited |
+| `--token` | Use an access token for this command only | `` | inherited |
+| `-h, --help` | Show help for command | `false` | inherited |
+
+### Example
+
+```bash
+ag-cli diagnose -- repo view owner/repo --json
+ag-cli diagnose -- doctor --live
+ag-cli diagnose -- pr list 2>diagnose.log
+```
 
 
 ## ag-cli discussion

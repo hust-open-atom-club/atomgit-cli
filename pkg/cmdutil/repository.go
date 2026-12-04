@@ -1,6 +1,7 @@
 package cmdutil
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"unicode"
 
+	"atomgit.com/hust-open-atom-club/atomgit-cli/internal/api"
 	"github.com/spf13/cobra"
 )
 
@@ -106,7 +108,18 @@ func InvalidRepositoryPart(value string) bool {
 
 // ResolveRepository uses an explicit repository when provided and otherwise
 // delegates to the repository resolver configured on the factory.
-func ResolveRepository(f *Factory, explicit string) (Repository, error) {
+func ResolveRepository(f *Factory, explicit string) (repository Repository, err error) {
+	source := "git-context"
+	if strings.TrimSpace(explicit) != "" {
+		source = "explicit"
+	}
+	defer func() {
+		outcome := "selected"
+		if err != nil {
+			outcome = "failed"
+		}
+		emitRepositoryDiagnostic(f.CommandContext(), source, outcome)
+	}()
 	if strings.TrimSpace(explicit) != "" {
 		return ParseRepository(explicit)
 	}
@@ -114,7 +127,7 @@ func ResolveRepository(f *Factory, explicit string) (Repository, error) {
 		return Repository{}, errors.New("unable to determine repository; pass owner/repo explicitly")
 	}
 
-	repository, err := f.RepositoryResolver()
+	repository, err = f.RepositoryResolver()
 	if err != nil {
 		return Repository{}, err
 	}
@@ -135,6 +148,11 @@ func ResolveRepositoryFromArgs(f *Factory, args []string, trailingArgs int) (Rep
 	if len(args) == trailingArgs+1 {
 		remaining = args[1:]
 		repository, err := ParseRepository(args[0])
+		outcome := "selected"
+		if err != nil {
+			outcome = "failed"
+		}
+		emitRepositoryDiagnostic(f.CommandContext(), "explicit", outcome)
 		if err != nil {
 			return Repository{}, nil, err
 		}
@@ -151,8 +169,15 @@ func ResolveRepositoryFromArgs(f *Factory, args []string, trailingArgs int) (Rep
 // NewGitRepositoryResolver returns a resolver that inspects Git configuration
 // in dir. An empty dir uses the process working directory.
 func NewGitRepositoryResolver(dir string) RepositoryResolver {
+	return NewGitRepositoryResolverWithContext(dir, context.Background)
+}
+
+// NewGitRepositoryResolverWithContext keeps Git lookups cancelable and reports
+// selection rules without recording remote names, URLs or repository names.
+func NewGitRepositoryResolverWithContext(dir string, commandContext func() context.Context) RepositoryResolver {
 	return func() (Repository, error) {
-		git := gitRunner{dir: dir}
+		ctx := commandContext()
+		git := gitRunner{dir: dir, ctx: ctx}
 		inside, err := git.output("rev-parse", "--is-inside-work-tree")
 		if errors.Is(err, exec.ErrNotFound) {
 			return Repository{}, errors.New("unable to determine repository: Git executable not found; install Git or pass owner/repo explicitly")
@@ -191,6 +216,7 @@ func NewGitRepositoryResolver(dir string) RepositoryResolver {
 			return Repository{}, fmt.Errorf("read remote.pushDefault: %w", configErr)
 		} else if ok {
 			if repository, found := valid[strings.TrimSpace(name)]; found {
+				emitRepositoryDiagnostic(ctx, "remote.pushDefault", "selected")
 				return repository, nil
 			}
 		}
@@ -203,12 +229,14 @@ func NewGitRepositoryResolver(dir string) RepositoryResolver {
 				return Repository{}, fmt.Errorf("read current branch remote: %w", configErr)
 			} else if configured {
 				if repository, found := valid[strings.TrimSpace(name)]; found {
+					emitRepositoryDiagnostic(ctx, "branch-upstream", "selected")
 					return repository, nil
 				}
 			}
 		}
 
 		if repository, ok := valid["origin"]; ok {
+			emitRepositoryDiagnostic(ctx, "origin", "selected")
 			return repository, nil
 		}
 
@@ -218,6 +246,7 @@ func NewGitRepositoryResolver(dir string) RepositoryResolver {
 		}
 		if len(unique) == 1 {
 			for _, repository := range unique {
+				emitRepositoryDiagnostic(ctx, "unique-remote", "selected")
 				return repository, nil
 			}
 		}
@@ -280,15 +309,24 @@ func parseRemotePath(value string) (Repository, error) {
 	return ParseRepository(path)
 }
 
+func emitRepositoryDiagnostic(ctx context.Context, source, outcome string) {
+	api.EmitDiagnostic(ctx, api.DiagnosticEvent{Event: "repository", Source: source, Outcome: outcome})
+}
+
 type gitRunner struct {
 	dir string
+	ctx context.Context
 }
 
 func (g gitRunner) output(args ...string) (string, error) {
 	if g.dir != "" {
 		args = append([]string{"-C", g.dir}, args...)
 	}
-	output, err := exec.Command("git", args...).Output()
+	ctx := g.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	output, err := exec.CommandContext(ctx, "git", args...).Output()
 	if err != nil {
 		return "", err
 	}

@@ -11,6 +11,7 @@ import (
 )
 
 type anonymousRedirectKey struct{}
+type redirectDiagnosticKey struct{}
 
 // RedirectSafeHTTPClient copies source and confines redirected credentials to
 // their original origin. Caller redirect refusals and client settings survive.
@@ -21,7 +22,31 @@ func RedirectSafeHTTPClient(source *http.Client) *http.Client {
 	}
 	clone := *source
 	previous := source.CheckRedirect
-	clone.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+	clone.CheckRedirect = func(req *http.Request, via []*http.Request) (err error) {
+		// Nested safe-client wrappers share a per-hop marker, so a redirect
+		// still emits exactly one event while every credential guard runs.
+		recorded := true
+		if DiagnosticsEnabled(req.Context()) {
+			recorded, _ = req.Context().Value(redirectDiagnosticKey{}).(bool)
+		}
+		if !recorded {
+			*req = *req.WithContext(context.WithValue(req.Context(), redirectDiagnosticKey{}, true))
+		}
+		defer func() {
+			if recorded {
+				return
+			}
+			e := diagnosticRequest(req, "redirect")
+			e.Outcome = "follow"
+			if err != nil {
+				e.Outcome = "blocked"
+			}
+			e.Source = "same-origin"
+			if len(via) > 0 && !redirectSameOrigin(via[0].URL, req.URL) {
+				e.Source = "cross-origin"
+			}
+			EmitDiagnostic(req.Context(), e)
+		}()
 		stripRedirectCredentials(req, via)
 		if previous != nil {
 			if err := previous(req, via); err != nil {
@@ -52,7 +77,11 @@ func RedirectSafeHTTPClient(source *http.Client) *http.Client {
 	if transport == nil {
 		transport = http.DefaultTransport
 	}
-	clone.Transport = redirectCredentialTransport{base: transport}
+	// Rewrapping an already-safe client must not duplicate diagnostic events.
+	if traced, ok := transport.(diagnosticTransport); ok {
+		transport = traced.base
+	}
+	clone.Transport = diagnosticTransport{base: redirectCredentialTransport{base: transport}}
 	return &clone
 }
 

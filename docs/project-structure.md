@@ -32,6 +32,11 @@ cmd/ag-cli/main.go
 
 `internal/mangen` 负责从 Cobra 元数据生成可重复的 section 1 roff 手册；`scripts/generate-manpages` 是离线生成与检查入口，`scripts/check-release-manpages.js` 校验 Unix 归档是否包含完整页面集合。默认手册输出在被忽略的 `dist/man/man1` 中。
 
+`diagnose` 通过同一 Cobra 根命令执行目标，保留启动钩子和凭据初始化规则。
+共享诊断事件与有界输出器位于 `internal/api/diagnostic.go`，由命令 context 传递，
+HTTP 重试、重定向和传输层以及 `pkg/cmdutil/repository.go` 记录允许字段。
+诊断不读取请求/响应正文，不增加遥测。
+
 ## 目录说明
 
 ```text
@@ -57,6 +62,7 @@ atomgit-cli/
 │       ├── auth/               # 登录、刷新和凭据管理
 │       ├── branch/             # 分支管理
 │       ├── browse/             # 在浏览器中打开 AtomGit 资源
+│       ├── diagnose/           # 单次命令执行诊断入口
 │       ├── discussion/         # 仓库讨论查询、创建、编辑、删除与评论写入
 │       ├── issue/              # Issue 与 Issue 评论
 │       ├── label/              # 标签管理
