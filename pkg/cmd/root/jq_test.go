@@ -5,6 +5,8 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -186,5 +188,72 @@ func TestRootJQCancellationStopsEvaluation(t *testing.T) {
 	}
 	if got := stdout.String(); got != "" {
 		t.Fatalf("output = %q, want none", got)
+	}
+}
+
+// auth status writes a complete report before it reports a failed check.
+// --jq must keep the report and the non-zero exit status.
+func TestRootJQKeepsAuthStatusReportOnFailure(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	var stdout, stderr bytes.Buffer
+	cmd, err := newCmdRootWithWriters(&cmdutil.Factory{}, &stdout, &stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.SetArgs([]string{"auth", "status", "--jq", ".localStatus"})
+	if err := cmd.Execute(); err == nil {
+		t.Fatal("auth status should fail without credentials")
+	}
+	if err := cmdutil.FlushWriter(cmd.OutOrStdout()); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := stdout.String(), "missing\n"; got != want {
+		t.Fatalf("stdout = %q, want %q", got, want)
+	}
+}
+
+// workflow validate writes the diagnostics before it reports an invalid
+// workflow. --jq must keep the diagnostics and the non-zero exit status.
+func TestRootJQKeepsWorkflowValidateReportOnFailure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "workflow.yml")
+	if err := os.WriteFile(path, []byte("name: [\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	factory := &cmdutil.Factory{
+		Config: rootTestConfig{},
+		HTTPClient: func() (*http.Client, error) {
+			return &http.Client{Transport: rootRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+				body := `{"valid":false,"diagnostics":[{"range":{"start":{"line":2,"column":1}},"severity":"Error","message":"expected node content"}]}`
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Status:     "200 OK",
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader(body)),
+					Request:    req,
+				}, nil
+			})}, nil
+		},
+	}
+
+	var stdout, stderr bytes.Buffer
+	cmd, err := newCmdRootWithWriters(factory, &stdout, &stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.SetArgs([]string{"workflow", "validate", "owner/repo", "--file", path, "--jq", ".diagnostics[].message"})
+	err = cmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "workflow is invalid") {
+		t.Fatalf("error = %v, want workflow is invalid", err)
+	}
+	if err := cmdutil.FlushWriter(cmd.OutOrStdout()); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := stdout.String(), "expected node content\n"; got != want {
+		t.Fatalf("stdout = %q, want %q", got, want)
 	}
 }

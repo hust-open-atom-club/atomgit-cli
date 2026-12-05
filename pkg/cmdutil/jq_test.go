@@ -3,6 +3,7 @@ package cmdutil
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -297,6 +298,67 @@ func TestAddJQSupport(t *testing.T) {
 		AddJQSupport(root)
 		if child.Flags().Lookup("jq") != nil {
 			t.Fatal("--jq was added to a command without --json")
+		}
+	})
+}
+
+// Commands such as auth status and workflow validate write a complete report
+// and then return an error. The report must still be filterable, while the
+// command error keeps its exit status.
+func TestAddJQSupportKeepsFailedReport(t *testing.T) {
+	report := `{"localStatus":"missing","diagnostics":[{"message":"bad workflow"}]}`
+	reportErr := errors.New("workflow is invalid")
+
+	newCommand := func(output string) (*cobra.Command, *bytes.Buffer) {
+		var jsonOutput bool
+		root := &cobra.Command{Use: "root", SilenceErrors: true, SilenceUsage: true}
+		child := &cobra.Command{
+			Use: "view",
+			RunE: func(cmd *cobra.Command, _ []string) error {
+				if _, err := cmd.OutOrStdout().Write([]byte(output)); err != nil {
+					return err
+				}
+				return reportErr
+			},
+		}
+		child.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
+		root.AddCommand(child)
+		out := &bytes.Buffer{}
+		root.SetOut(out)
+		AddJQSupport(root)
+		return root, out
+	}
+
+	t.Run("filters a complete report and keeps the command error", func(t *testing.T) {
+		root, out := newCommand(report)
+		root.SetArgs([]string{"view", "--jq", ".localStatus"})
+		if err := root.Execute(); !errors.Is(err, reportErr) {
+			t.Fatalf("error = %v, want %v", err, reportErr)
+		}
+		if got, want := out.String(), "missing\n"; got != want {
+			t.Fatalf("output = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("jq failure discards the report and keeps the command error", func(t *testing.T) {
+		root, out := newCommand(report)
+		root.SetArgs([]string{"view", "--jq", `error("boom")`})
+		if err := root.Execute(); !errors.Is(err, reportErr) {
+			t.Fatalf("error = %v, want %v", err, reportErr)
+		}
+		if out.Len() != 0 {
+			t.Fatalf("output = %q, want none", out.String())
+		}
+	})
+
+	t.Run("invalid JSON discards the buffer and keeps the command error", func(t *testing.T) {
+		root, out := newCommand("Workflow is invalid:\n")
+		root.SetArgs([]string{"view", "--jq", "."})
+		if err := root.Execute(); !errors.Is(err, reportErr) {
+			t.Fatalf("error = %v, want %v", err, reportErr)
+		}
+		if out.Len() != 0 {
+			t.Fatalf("output = %q, want none", out.String())
 		}
 	})
 }

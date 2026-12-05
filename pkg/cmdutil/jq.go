@@ -69,10 +69,21 @@ func addJQSupport(cmd *cobra.Command) {
 		// Restore the writer before returning so error rendering never writes
 		// into the discarded buffer.
 		c.SetOut(out)
-		if runErr != nil {
-			return runErr
+		// Some commands write a complete report and then return an error (for
+		// example auth status or workflow validate). The report is still valid
+		// jq input, so filter it and keep the command error. A jq or JSON
+		// failure discards the staged result.
+		var filtered bytes.Buffer
+		if err := filterJSON(commandContext(c), &filtered, buffer.Bytes(), code); err != nil {
+			if runErr != nil {
+				return runErr
+			}
+			return err
 		}
-		return filterJSON(commandContext(c), out, buffer.Bytes(), code)
+		if _, err := out.Write(filtered.Bytes()); err != nil && runErr == nil {
+			return err
+		}
+		return runErr
 	}
 }
 
