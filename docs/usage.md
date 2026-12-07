@@ -1473,6 +1473,16 @@ ag-cli tag protection delete owner/repo "v*" --yes
 
 JSON 字段使用 lowerCamelCase，并由 CLI 显式定义，不会因为 AtomGit API 增加字段而自动改变。Issue 和 PR 的 `number` 始终是字符串，标签输出为名称数组，PR 的 `head` 和 `base` 输出分支名称。可选的服务端字段缺失时仍输出对应的零值，以保持固定结构。
 
+所有提供 `--json` 的命令同时提供 `--jq <expression>`。CLI 内置 gojq 求值器，不调用系统 `jq`。`--jq` 隐含 `--json`，可以省略 `--json`：
+
+```bash
+ag-cli pr view owner/repo 42 --jq '.state'
+ag-cli pr list --jq '.[].number'
+ag-cli run list --jq '.[] | {id, status}'
+```
+
+字符串结果按原样输出，不加引号；数字、布尔、null、数组和对象按紧凑 JSON 输出；多个结果每行一个。表达式语法错误或运行时错误返回非零退出码，并丢弃已缓冲的输出，不输出部分结果。多文档 JSON 输出按每个文档依次求值。`--jq` 与 `--web` 互斥；不提供 `--json` 的命令（例如 `pr diff`）不接受 `--jq`。求值器支持 gojq 实现的标准 jq 语法和内置函数，不加载外部模块。
+
 `view --json` 与 `view --web` 互斥；JSON 模式只向标准输出写入一个 JSON 值，不混入浏览器提示或其他文本。原始字节流命令（例如 `ag-cli pr diff`）不提供 JSON 包装。
 
 ## Label
