@@ -23,6 +23,6 @@ pkgs.buildGoModule (
   // {
     inherit version;
     src = self;
-    vendorHash = "sha256-zz8W3dW+31Gi084zNjgwQ2MSQPqadFMO4+x+fbZT5eE=";
+    vendorHash = "sha256-E8ejpYb3aFY84f6owXlNodeisxUcvPQGLnhVXUunOps=";
   }
 )
