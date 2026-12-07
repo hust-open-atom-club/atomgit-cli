@@ -5617,6 +5617,7 @@ When OWNER/REPO is omitted, the repository is inferred from the current Git repo
 | Flag | Description | Default | Scope |
 | --- | --- | --- | --- |
 | `--base-url` | Override the API server origin for this command only | `https://api.atomgit.com` | inherited |
+| `--jq` | Filter JSON output using a jq expression (implies --json) | `` | local |
 | `--json` | Output the synchronization request result as JSON | `false` | local |
 | `--raw-output` | Disable terminal output sanitization for machine processing | `false` | inherited |
 | `--token` | Use an access token for this command only | `` | inherited |
@@ -5656,6 +5657,7 @@ When OWNER/REPO is omitted, the repository is inferred from the current Git repo
 | Flag | Description | Default | Scope |
 | --- | --- | --- | --- |
 | `--base-url` | Override the API server origin for this command only | `https://api.atomgit.com` | inherited |
+| `--jq` | Filter JSON output using a jq expression (implies --json) | `` | local |
 | `--json` | Output the synchronization request result as JSON | `false` | local |
 | `--raw-output` | Disable terminal output sanitization for machine processing | `false` | inherited |
 | `--token` | Use an access token for this command only | `` | inherited |
